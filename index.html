@@ -61,15 +61,33 @@ function progress(A, B, p){
   return A.map((a, i) => p * a + (1 - p) * B[i]);
 }
 
-function positionAtTime(data, t){
+function data2AtTime(data2, data, t){
 	let i=findTimeIndex(data, t);
 	if(i==-1){
 		return [0,0,0];
 	}
+	let before_xyz = data2[i];
+	console.log("before_xyz",i);
+	console.log(data2.length);
+	return before_xyz;
+	let after_xyz = data2[Math.min(data.length-1,i+1)];
+	let t_xyz = progress(before_xyz,after_xyz,((t-SPICE_OFFSET)-before_xyz[0])/(after_xyz[0]-before_xyz[0]));
+	return before_xyz;//t_xyz;
+}
+
+function positionAtTime(data, t){
+	let i=findTimeIndex(data, t);
+	if(i==-1){
+		let return_list = [];
+		for(let j=0;j<data.length-1;j+=1){
+			return_list.push(0);
+		}
+		return return_list;
+	}
 	let before_xyz = data[i];
 	let after_xyz = data[Math.min(data.length-1,i+1)];
 	let t_xyz = progress(before_xyz,after_xyz,((t-SPICE_OFFSET)-before_xyz[0])/(after_xyz[0]-before_xyz[0]));
-	return t_xyz;
+	return before_xyz;//t_xyz;
 }
 
 
@@ -94,8 +112,10 @@ let saturn_positions = [];
 loadCSV("saturn_positions.csv").then(data => {
   saturn_positions = data;
 });
-
-
+let ellipse_positions = [];
+loadCSV("ellipses_list.csv").then(data => {
+  ellipse_positions = data;
+});
 
 
 const timeline = document.getElementById("timeline");
@@ -137,11 +157,46 @@ function redraw_minimap(){
 	<circle id="earth_circle" cx="'+(minimap.width.animVal.value*0.5)+'" cy="'+(minimap.height.animVal.value*0.5)+'" r="'+(10)+'" fill="#2244aa"/>\
 	<circle id="saturn_circle" cx="'+(minimap.width.animVal.value*0.5)+'" cy="'+(minimap.height.animVal.value*0.5)+'" r="'+(10)+'" fill="#ff9944"/>';
 }
-function redraw_simulation(){
 
+
+function ellipsePath(A, B, C, segments = 100) {
+    const [ax, ay] = A;
+    const [bx, by] = B;
+    const [cx, cy] = C;
+
+    let d = "";
+
+    for (let i = 0; i <= segments; i++) {
+        const t = (i / segments) * Math.PI * 2;
+
+        const x = ax + Math.cos(t) * bx + Math.sin(t) * cx;
+        const y = ay + Math.cos(t) * by + Math.sin(t) * cy;
+
+        d += (i === 0 ? "M" : "L") + `${x} ${y} `;
+    }
+
+    d += "Z";
+
+    return d;
+}
+
+
+function redraw_simulation(){
 	simulation.innerHTML = '<circle id="cassini_center" cx="'+(simulation.width.animVal.value*0.5)+'" cy="'+(simulation.height.animVal.value*0.5)+'" r="'+(10)+'" fill="#aa8822"/>\
 	<circle id="earth_center" cx="'+(simulation.width.animVal.value*0.5)+'" cy="'+(simulation.height.animVal.value*0.5)+'" r="'+(10)+'" fill="#2244aa"/>\
 	<circle id="saturn_center" cx="'+(simulation.width.animVal.value*0.5)+'" cy="'+(simulation.height.animVal.value*0.5)+'" r="'+(10)+'" fill="#ff9944"/>';
+	let current_ellipses = positionAtTime(ellipse_positions,clicked_ts);
+	for(let i=0;i<(current_ellipses.length/6);i+=1){
+		let A = [simulation.width.animVal.value*0.5+current_ellipses[6*i]/0.0302,simulation.height.animVal.value*0.5+current_ellipses[6*i+1]/0.0302];
+		let B = [current_ellipses[6*i+2]/0.0302,current_ellipses[6*i+3]/0.0302];
+		let C = [current_ellipses[6*i+4]/0.0302,current_ellipses[6*i+5]/0.0302];
+		console.log(current_ellipses);
+		console.log(A,B,C);
+		if(!(A[0]==0&&B[0]==0&&B[1]==0)){
+			simulation.innerHTML = simulation.innerHTML+'<path d="'+ellipsePath(A,B,C)+'" fill="none" stroke="black" stroke-width="2"/>';
+		}
+	}
+
 }
 
 function extractRotmat(arr){
@@ -209,6 +264,7 @@ function redraw_time(){
 
 	console.log(oriented_saturnpos);
 	// cassini_position
+	redraw_simulation();
 }
 
 redraw_minimap();

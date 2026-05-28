@@ -93,7 +93,6 @@ def draw_saturn_rings(orientation, timestamp, imscale=1, imsize=1024):
     y_ = np.linspace(-imscale, imscale, num=imsize, endpoint=False)
     x, y = np.meshgrid(x_, y_)
     v = np.dstack([x, y, np.ones_like(x)])
-    print(np.sum(saturn_orientation*rotated),np.sum(v*saturn_orientation[None,None,:],axis=-1))
     # plt.imshow(np.sum(v*saturn_orientation[None,None,:],axis=-1))
     # plt.title("np.sum(v*saturn_orientation[None,None,:],axis=-1)")
     # plt.show()
@@ -110,8 +109,6 @@ def draw_saturn_rings(orientation, timestamp, imscale=1, imsize=1024):
     return is_rings*(-t)
 
 def target_ellipsoid(position, orientation, timestamp, target_name):
-    print("position, orientation, timestamp, target_name")
-    print(position, orientation, timestamp, target_name)
     target = target_name[1:-1]
 
     _, light_time = spice.spkpos(
@@ -128,8 +125,6 @@ def target_ellipsoid(position, orientation, timestamp, target_name):
         "NONE",  # Aberration correction (use 'LT+S' for light time + stellar aberration)
         "Cassini",  # Observer (or 'SUN', or another body)
     )
-    print("target_posA",target, timestamp , light_time,"Cassini")
-    print("target_posA",target_pos, target , SATELLITE_DICT)
     if target in SATELLITE_DICT:
         orbits_around_pos_then, _ = spice.spkpos(
             SATELLITE_DICT[target],  # Target: the spacecraft
@@ -145,11 +140,9 @@ def target_ellipsoid(position, orientation, timestamp, target_name):
             "NONE",  # Aberration correction (use 'LT+S' for light time + stellar aberration)
             ORIGIN_BODY,  # Observer (or 'SUN', or another body)
         )
-        print("target_posB",target_pos, orbits_around_pos_now, orbits_around_pos_then)
         target_pos = target_pos + orbits_around_pos_now - orbits_around_pos_then
     rotated = np.matmul(orientation, target_pos - position)
     rotated[2] *= -1
-    print("rotated",rotated)
     in_xy = rotated[:2] / rotated[2]
     target_center = in_xy
     target_center_xyz = rotated
@@ -168,7 +161,6 @@ def target_ellipsoid(position, orientation, timestamp, target_name):
         np.arctan2(np.linalg.norm(target_center_xyz[:2]), target_center_xyz[2])
         + theta / 2
     )
-    print("phi_low,phi_high",phi_low,phi_high)
     radius_on_screen = (np.tan(phi_high) - np.tan(phi_low)) / 2
 
     radius_on_screen_ = RADIUS[target][-1] / target_center_xyz[2]
@@ -184,7 +176,6 @@ def target_ellipsoid(position, orientation, timestamp, target_name):
         np.arctan2(np.linalg.norm(target_center_xyz[:2]), target_center_xyz[2])
         + theta / 2
     )
-    print("phi_low,phi_high",phi_low,phi_high)
     radius2_on_screen = (np.tan(phi_high) - np.tan(phi_low)) / 2
 
     saturn_orientation = np.matmul(orientation, saturn_north_pole)
@@ -202,8 +193,6 @@ def target_ellipsoid(position, orientation, timestamp, target_name):
         )
         * longer_axis
     )
-    print("longer_axis,shorter_axis,north_pole_angle_away_from_screen")
-    print(longer_axis,shorter_axis,north_pole_angle_away_from_screen)
     M_line = np.cross(
         np.array([0, 0, 1]), saturn_orientation / np.linalg.norm(saturn_orientation)
     )
@@ -312,7 +301,6 @@ def target_ellipse(position, orientation, timestamp, target_name):
     ]
 
 def target_ellipsoid_ellipse(R, M, C):
-    print("C",C)
     projected_C = C[:2] / C[2]
     # R = np.matmul(M,R)
     r = R[0, 0]
@@ -385,10 +373,7 @@ def ring_loss(x_in):
     R_ring[0, 0] = 60300 + 80000
     R_ring[1, 1] = 60300 + 80000
     R_ring[2, 2] = 1
-    print("R_ring, M_ring, C_ring",R_ring, M_ring, C_ring)
     ring_ellipse = np.array(target_ellipsoid_ellipse(R_ring, M_ring, C_ring))
-    print("ring_ellipse",ring_ellipse)
-    print("np.where(np.absolute(ring_ellipse[1])<0.02)[0]",np.where(np.absolute(ring_ellipse[1])<0.02)[0])
     ring_top = np.max(ring_ellipse[0][np.where(np.absolute(ring_ellipse[1])<0.02)[0]])
     ring_bottom = np.min(ring_ellipse[0][np.where(np.absolute(ring_ellipse[1])<0.02)[0]])
     target_ring_top = -4*10**(-5)+0.0001# taking 0.002772 to be the center
@@ -398,7 +383,6 @@ def ring_loss(x_in):
     return loss_val
 # testing to get ring north pole ^^^
 res = scipy.optimize.minimize(ring_loss,[0,0])
-print(res)
 rings_ra = 40.589+res.x[0]*100
 rings_dec = 83.537+res.x[1]*100
 saturn_north_pole = np.array([np.cos(rings_ra * math.pi / 180) * np.cos(rings_dec * math.pi / 180),
@@ -408,97 +392,97 @@ saturn_north_pole = np.array([np.cos(rings_ra * math.pi / 180) * np.cos(rings_de
 
 def render(position, orientation, timestamp, color=None, target_name=None):
     precision = 0.86400  # seconds
-    duration_back = 100  # * precision
+    duration_back = 1  # * precision
     
     target_positions = {}
     for target in TARGETS:
-        print("target",target)
-        print(target.lower(), target_name[1:-1].lower())
-        #if target_name is not None:
-        #    if target.lower() != target_name[1:-1].lower():
-        #        continue
-        target_path_xyz = []
-        target_path = []
-        for back_time in range(duration_back):
-            _, light_time = spice.spkpos(
-                target,  # Target: the spacecraft
-                timestamp - precision * back_time,  # Ephemeris time (ET)
-                "J2000",  # Reference frame
-                "NONE",  # Aberration correction (use 'LT+S' for light time + stellar aberration)
-                "Cassini",  # Observer (or 'SUN', or another body)
-            )
-            target_pos, _ = spice.spkpos(
-                target,  # Target: the spacecraft
-                timestamp - precision * back_time - light_time,  # Ephemeris time (ET)
-                "J2000",  # Reference frame
-                "NONE",  # Aberration correction (use 'LT+S' for light time + stellar aberration)
-                ORIGIN_BODY,  # Observer (or 'SUN', or another body)
-            )
-            if target in SATELLITE_DICT:
-                orbits_around_pos_then, _ = spice.spkpos(
-                    SATELLITE_DICT[target],  # Target: the spacecraft
-                    timestamp
-                    - precision * back_time
-                    - light_time,  # Ephemeris time (ET)
+        try:
+            #if target_name is not None:
+            #    if target.lower() != target_name[1:-1].lower():
+            #        continue
+            target_path_xyz = []
+            target_path = []
+            for back_time in range(duration_back):
+                _, light_time = spice.spkpos(
+                    target,  # Target: the spacecraft
+                    timestamp - precision * back_time,  # Ephemeris time (ET)
+                    "J2000",  # Reference frame
+                    "NONE",  # Aberration correction (use 'LT+S' for light time + stellar aberration)
+                    "Cassini",  # Observer (or 'SUN', or another body)
+                )
+                target_pos, _ = spice.spkpos(
+                    target,  # Target: the spacecraft
+                    timestamp - precision * back_time - light_time,  # Ephemeris time (ET)
                     "J2000",  # Reference frame
                     "NONE",  # Aberration correction (use 'LT+S' for light time + stellar aberration)
                     ORIGIN_BODY,  # Observer (or 'SUN', or another body)
                 )
-                orbits_around_pos_now, _ = spice.spkpos(
-                    SATELLITE_DICT[target],  # Target: the spacecraft
-                    timestamp - light_time,  # Ephemeris time (ET)
-                    "J2000",  # Reference frame
-                    "NONE",  # Aberration correction (use 'LT+S' for light time + stellar aberration)
-                    ORIGIN_BODY,  # Observer (or 'SUN', or another body)
-                )
-                target_pos = target_pos + orbits_around_pos_now - orbits_around_pos_then
-            rotated = np.matmul(orientation, target_pos - position)
-            rotated[2] *= -1
-            in_xy = rotated[:2] / rotated[2]
-            target_path.append(in_xy)
-            target_path_xyz.append(rotated)
-        target_path = np.array(target_path)
-        target_path_xyz = np.array(target_path_xyz)
-        #if target_name is None:
-        #    plt.plot(
-        #        np.array(target_path)[:, 0],
-        #        np.array(target_path)[:, 1],
-        #        label=target,
-        #        color=color,
-        #    )
-        print(target, RADIUS)
-        if target not in RADIUS:
-            continue
+                if target in SATELLITE_DICT:
+                    orbits_around_pos_then, _ = spice.spkpos(
+                        SATELLITE_DICT[target],  # Target: the spacecraft
+                        timestamp
+                        - precision * back_time
+                        - light_time,  # Ephemeris time (ET)
+                        "J2000",  # Reference frame
+                        "NONE",  # Aberration correction (use 'LT+S' for light time + stellar aberration)
+                        ORIGIN_BODY,  # Observer (or 'SUN', or another body)
+                    )
+                    orbits_around_pos_now, _ = spice.spkpos(
+                        SATELLITE_DICT[target],  # Target: the spacecraft
+                        timestamp - light_time,  # Ephemeris time (ET)
+                        "J2000",  # Reference frame
+                        "NONE",  # Aberration correction (use 'LT+S' for light time + stellar aberration)
+                        ORIGIN_BODY,  # Observer (or 'SUN', or another body)
+                    )
+                    target_pos = target_pos + orbits_around_pos_now - orbits_around_pos_then
+                rotated = np.matmul(orientation, target_pos - position)
+                rotated[2] *= -1
+                in_xy = rotated[:2] / rotated[2]
+                target_path.append(in_xy)
+                target_path_xyz.append(rotated)
+            target_path = np.array(target_path)
+            target_path_xyz = np.array(target_path_xyz)
+            #if target_name is None:
+            #    plt.plot(
+            #        np.array(target_path)[:, 0],
+            #        np.array(target_path)[:, 1],
+            #        label=target,
+            #        color=color,
+            #    )
+            if target not in RADIUS:
+                continue
 
-        saturn_orientation = np.matmul(orientation, saturn_north_pole)
-        M_line = np.cross(
-            np.array([0, 0, 1]), saturn_orientation / np.linalg.norm(saturn_orientation)
-        )
-        M = axis_rotmat(
-            M_line / np.linalg.norm(M_line), -np.arcsin(np.linalg.norm(M_line))
-        )
+            saturn_orientation = np.matmul(orientation, saturn_north_pole)
+            M_line = np.cross(
+                np.array([0, 0, 1]), saturn_orientation / np.linalg.norm(saturn_orientation)
+            )
+            M = axis_rotmat(
+                M_line / np.linalg.norm(M_line), -np.arcsin(np.linalg.norm(M_line))
+            )
 
-        #if target_name is None:
-        #    render_ellipsoid(
-        #        np.eye(3) * RADIUS[target][:3], M, target_path_xyz[0], color=color
-        #    )
+            #if target_name is None:
+            #    render_ellipsoid(
+            #        np.eye(3) * RADIUS[target][:3], M, target_path_xyz[0], color=color
+            #    )
 
-        r = RADIUS[target][0]
-        p = np.linalg.norm(target_path_xyz[0])
-        theta = 2 * np.arcsin(r / p)
-        phi_low = (
-            np.arctan2(np.linalg.norm(target_path_xyz[0, :2]), target_path_xyz[0, 2])
-            - theta / 2
-        )
-        phi_high = (
-            np.arctan2(np.linalg.norm(target_path_xyz[0, :2]), target_path_xyz[0, 2])
-            + theta / 2
-        )
-        radius_on_screen = (np.tan(phi_high) - np.tan(phi_low)) / 2
-        
-        print("srscsc",target)
-        if target_name is not None:
-            target_positions[target] = [target_path[0], np.absolute(radius_on_screen)]
+            r = RADIUS[target][0]
+            p = np.linalg.norm(target_path_xyz[0])
+            theta = 2 * np.arcsin(r / p)
+            phi_low = (
+                np.arctan2(np.linalg.norm(target_path_xyz[0, :2]), target_path_xyz[0, 2])
+                - theta / 2
+            )
+            phi_high = (
+                np.arctan2(np.linalg.norm(target_path_xyz[0, :2]), target_path_xyz[0, 2])
+                + theta / 2
+            )
+            radius_on_screen = (np.tan(phi_high) - np.tan(phi_low)) / 2
+            
+            if target_name is not None:
+                target_positions[target] = [target_path[0], np.absolute(radius_on_screen)]
+        except Exception as e:
+            pass
+            # print(target,e)
     return target_positions
 
 def render_ellipsoid(R, M, C, color="green", ax=None, plotting=False):
@@ -564,6 +548,7 @@ def render_ellipsoid(R, M, C, color="green", ax=None, plotting=False):
             color=color,
         )
     else:
+        return [projected_C,longer_axis,shorter_axis]
         return [projected_C[0]
             + np.cos(np.linspace(0, 2 * math.pi, num=100, endpoint=True)) * longer_axis[0]
             + np.sin(np.linspace(0, 2 * math.pi, num=100, endpoint=True)) * shorter_axis[0],
