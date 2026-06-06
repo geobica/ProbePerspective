@@ -12,6 +12,7 @@
 </svg>
 <svg id="simulation" style="position: absolute;left:0%;top:10%;" width="35%" height="35%">
 </svg>
+<div id="image-container" style="position: absolute;left:35%;top:10%;width: 35%;height: 35%;overflow: hidden;"></div>
 <select id="speed_dropdown" style="position: absolute;left:0;top:0;">
 	<option>1x</option>
 	<option>10x</option>
@@ -25,6 +26,11 @@
 	<option>1000000000x</option>
 </select>
 <script>
+
+
+
+
+
 
 const SPICE_OFFSET = 946727935.816; // difference between unix and J2000
 
@@ -67,8 +73,8 @@ function data2AtTime(data2, data, t){
 		return [0,0,0];
 	}
 	let before_xyz = data2[i];
-	console.log("before_xyz",i);
-	console.log(data2.length);
+	//console.log("before_xyz",i);
+	//console.log(data2.length);
 	return before_xyz;
 	let after_xyz = data2[Math.min(data.length-1,i+1)];
 	let t_xyz = progress(before_xyz,after_xyz,((t-SPICE_OFFSET)-before_xyz[0])/(after_xyz[0]-before_xyz[0]));
@@ -99,6 +105,14 @@ async function loadCSV(url){
 
   return rows;
 }
+async function loadCSVstr(url){
+  const response = await fetch(url);
+  const text = await response.text();
+
+  const rows = text.trim().split("\n").map(line => line.split(","));
+
+  return rows;
+}
 
 let cassini_positions = [];
 loadCSV("cassini_positions.csv").then(data => {
@@ -116,6 +130,69 @@ let ellipse_positions = [];
 loadCSV("ellipses_list.csv").then(data => {
   ellipse_positions = data;
 });
+let image_list = [];
+// Skip header row and normalize data
+let images = [];//
+loadCSVstr("image_list.csv").then(data => {
+  image_list = data;
+images = image_list
+  .slice(1)
+  .map(([name, ts]) => ({
+    // remove quotes like "2011-..."
+    name: name.replace(/"/g, ""),
+    timestamp: parseFloat(ts)
+  }))
+  .sort((a, b) => a.timestamp - b.timestamp);
+});
+
+
+
+// Binary search for greatest timestamp < target
+let image_ts = 0;
+function findImage(timestamp) {
+  let left = 0;
+  let right = images.length - 1;
+  let result = null;
+  let result_ts = null;
+
+  while (left <= right) {
+    const mid = Math.floor((left + right) / 2);
+
+    if (images[mid].timestamp < timestamp) {
+      result = images[mid]; // candidate
+      result_ts = image_list[mid][0];
+      left = mid + 1;       // try to find a closer (larger) one
+    } else {
+      right = mid - 1;
+    }
+  }
+  return [result,result_ts];
+}
+
+// Update a div with the correct image
+function updateImageDiv(timestamp, divId) {
+
+  const imgData = findImage(timestamp);
+  const div = document.getElementById(divId);
+  if (!div) return;
+
+  if (imgData[0]) {
+  	image_ts = imgData[0].timestamp;
+    const imgPath = `images/${imgData[0].name}.png`;
+    //div.innerHTML = `<img src="${imgPath}" />`;
+  div.innerHTML = `
+    <img src="${imgPath}" style="
+      width: 100%;
+      height: 100%;
+      object-fit: fill;
+      display: block;
+    " />
+  `;
+  	redraw_simulation();
+  } else {
+    div.innerHTML = ""; // or placeholder image if you want
+  }
+}
 
 
 const timeline = document.getElementById("timeline");
@@ -126,6 +203,9 @@ minimap.setAttribute("height", window.innerHeight * 0.2);
 const simulation = document.getElementById("simulation");
 simulation.setAttribute("width", window.innerWidth * 0.35);
 simulation.setAttribute("height", window.innerWidth * 0.35);
+const imagecontainer = document.getElementById("image-container");
+imagecontainer.style.width = (window.innerWidth * 0.35) + "px";
+imagecontainer.style.height = (window.innerWidth * 0.35) + "px";
 
 let dropdown_width = 70;
 let playbutton_width = 20;
@@ -151,6 +231,7 @@ function redraw_timeline(){
 	<text id="playbutton" class="prevent-select" x="'+(timeline.height.animVal.value*0.5+dropdown_width+playbutton_width*0.5)+'" y="'+(timeline.height.animVal.value*0.5)+'" text-anchor="middle" dominant-baseline="middle" class="small">▶️</text>\
 	<text id="settime" x="'+(timeline.width.animVal.value-timetext_width/2-timeline.height.animVal.value*0.3)+'" y="'+(timeline.height.animVal.value*0.5)+'" text-anchor="middle" dominant-baseline="middle" class="small">My</text>';
 	redraw_time();
+	//showClosestImage(clicked_ts);
 }
 function redraw_minimap(){
 	minimap.innerHTML = '<circle id="cassini_circle" cx="'+(minimap.width.animVal.value*0.5)+'" cy="'+(minimap.height.animVal.value*0.5)+'" r="'+(10)+'" fill="#aa8822"/>\
@@ -182,20 +263,29 @@ function ellipsePath(A, B, C, segments = 100) {
 
 
 function redraw_simulation(){
-	simulation.innerHTML = '<circle id="cassini_center" cx="'+(simulation.width.animVal.value*0.5)+'" cy="'+(simulation.height.animVal.value*0.5)+'" r="'+(10)+'" fill="#aa8822"/>\
+	let fullstring = '<circle id="cassini_center" cx="'+(simulation.width.animVal.value*0.5)+'" cy="'+(simulation.height.animVal.value*0.5)+'" r="'+(10)+'" fill="#aa8822"/>\
 	<circle id="earth_center" cx="'+(simulation.width.animVal.value*0.5)+'" cy="'+(simulation.height.animVal.value*0.5)+'" r="'+(10)+'" fill="#2244aa"/>\
 	<circle id="saturn_center" cx="'+(simulation.width.animVal.value*0.5)+'" cy="'+(simulation.height.animVal.value*0.5)+'" r="'+(10)+'" fill="#ff9944"/>';
-	let current_ellipses = positionAtTime(ellipse_positions,clicked_ts);
+	let current_ellipses = positionAtTime(ellipse_positions,image_ts);
+	console.log("current_ellipses",current_ellipses);
+	const start = performance.now();
 	for(let i=0;i<(current_ellipses.length/6);i+=1){
-		let A = [simulation.width.animVal.value*0.5+current_ellipses[6*i]/0.0302,simulation.height.animVal.value*0.5+current_ellipses[6*i+1]/0.0302];
-		let B = [current_ellipses[6*i+2]/0.0302,current_ellipses[6*i+3]/0.0302];
-		let C = [current_ellipses[6*i+4]/0.0302,current_ellipses[6*i+5]/0.0302];
-		console.log(current_ellipses);
+	  const elapsedMs = performance.now() - start;
+	  console.log(`Loop ${i}: ${elapsedMs.toFixed(2)} ms since start`);
+	  let sim_size = simulation.height.animVal.value*0.5;
+	  let fov = 0.0302;///(2003.44 / 200.77);
+		let A = [simulation.width.animVal.value*0.5+sim_size*current_ellipses[1+6*i]/fov,simulation.height.animVal.value*0.5+sim_size*current_ellipses[1+6*i+1]/fov];
+		let B = [sim_size*current_ellipses[1+6*i+2]/fov,sim_size*current_ellipses[1+6*i+3]/fov];
+		let C = [sim_size*current_ellipses[1+6*i+4]/fov,sim_size*current_ellipses[1+6*i+5]/fov];
+		//console.log(current_ellipses);
+		console.log("A,B,C");
 		console.log(A,B,C);
+		console.log(!(A[0]==0&&B[0]==0&&B[1]==0));
 		if(!(A[0]==0&&B[0]==0&&B[1]==0)){
-			simulation.innerHTML = simulation.innerHTML+'<path d="'+ellipsePath(A,B,C)+'" fill="none" stroke="black" stroke-width="2"/>';
+			fullstring = fullstring+'<path d="'+ellipsePath(A,B,C)+'" fill="none" stroke="black" stroke-width="2"/>';
 		}
 	}
+	simulation.innerHTML = fullstring;
 
 }
 
@@ -237,6 +327,7 @@ function vecDiff(a, b){
 
 
 function redraw_time(){
+	console.log("redraw_time");
 	const AU = 149597870.7; // km
 	// Saturn is 9~10.1 AU from the Sun, so I'll make the minimap show out to 11 AU
 	document.getElementById("settime").innerHTML = new Date(clicked_ts * 1000).toISOString();
@@ -259,12 +350,15 @@ function redraw_time(){
 	let oriented_saturnpos = multiplyMatVec(orientation_rotmat,vecDiff(saturn_position,cassini_position));
 	document.getElementById("saturn_center").setAttribute("cx",simulation.width.animVal.value*0.5+simulation.height.animVal.value*0.5*oriented_saturnpos[1]/oriented_saturnpos[0]);
 	document.getElementById("saturn_center").setAttribute("cy",simulation.height.animVal.value*0.5+simulation.height.animVal.value*0.5*oriented_saturnpos[2]/oriented_saturnpos[0]);
-	console.log(-simulation.height.animVal.value/FOV*SATURN_RADIUS/oriented_saturnpos[0]);
+	//console.log(-simulation.height.animVal.value/FOV*SATURN_RADIUS/oriented_saturnpos[0]);
 	document.getElementById("saturn_center").setAttribute("r",-simulation.height.animVal.value/FOV*SATURN_RADIUS/oriented_saturnpos[0]);
 
-	console.log(oriented_saturnpos);
+	//console.log(oriented_saturnpos);
 	// cassini_position
 	redraw_simulation();
+	console.log("clicked_ts",clicked_ts);
+updateImageDiv(clicked_ts,"image-container");
+	//window.showClosestImage(clicked_ts);
 }
 
 redraw_minimap();
@@ -274,6 +368,7 @@ timetext_width = document.getElementById("settime").getBBox().width;
 redraw_timeline();
 
 function mouseevent(event){
+	console.log("mouseevent");
 	if(dragging_time){
 		clicked_ts = timeline_start_ts+(timeline_end_ts-timeline_start_ts)*Math.min(1,Math.max(0,(event.clientX-greybox_start_x)/(greybox_end_x-greybox_start_x)));
 		redraw_time();
@@ -312,6 +407,7 @@ document.addEventListener("mousemove", (event) => {
 
 let lastTime = 0;
 function main(currentTime){
+	console.log("main");
 	const deltaT = currentTime*0.001 - lastTime;
 	lastTime = currentTime*0.001;
 	let speed = parseInt(document.getElementById("speed_dropdown").value.slice(0, -1));
