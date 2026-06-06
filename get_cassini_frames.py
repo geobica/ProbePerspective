@@ -113,14 +113,14 @@ def get_what_to_render(et_value):
 from datetime import datetime, timezone
 
 
-all_images = []
-for filename in np.sort(os.listdir("images")):
-    dt = datetime.strptime(f"{'.'.join(filename.split('.')[:-1])}", "%Y-%jT%H:%M:%S.%f")
-    timestamp = dt.replace(tzinfo=timezone.utc).timestamp()
-    all_images.append(['"'+str('.'.join(filename.split('.')[:-1]))+'"',f"{timestamp}"])
+# all_images = []
+# for filename in np.sort(os.listdir("images")):
+#     dt = datetime.strptime(f"{'.'.join(filename.split('.')[:-1])}", "%Y-%jT%H:%M:%S.%f")
+#     timestamp = dt.replace(tzinfo=timezone.utc).timestamp()
+#     all_images.append(['"'+str('.'.join(filename.split('.')[:-1]))+'"',f"{timestamp}"])
 
-np.savetxt("image_list.csv",all_images,delimiter=",",fmt="%s",header=",".join(["name","timestamp"]),comments="")
-rsdrsdrsdrsd
+# np.savetxt("image_list.csv",all_images,delimiter=",",fmt="%s",header=",".join(["name","timestamp"]),comments="")
+# rsdrsdrsdrsd
 if __name__=="__main__":
     cassini_image_dates = np.load("cassini_image_dates.npy", allow_pickle=True)
 
@@ -156,11 +156,11 @@ if __name__=="__main__":
         )
         unblurred_img = 255 * np.maximum(0, np.minimum(1, (unblurred_img).astype(float)))
 
-        # Convert to image and save
-        img = Image.fromarray(unblurred_img.astype("uint8"))
-        img.save(f"images/{str(data_time[2]['START_TIME'])}.png")
+        # # Convert to image and save
+        # img = Image.fromarray(unblurred_img.astype("uint8"))
+        # img.save(f"images/{str(data_time[2]['START_TIME'])}.png")
 
-        continue
+        # continue
 
         # plt.imshow(unblurred_img)
         # plt.show()
@@ -177,11 +177,11 @@ if __name__=="__main__":
         )
 
 
-        # fig, (ax1, ax2) = plt.subplots(1, 2)#/np.max(rings_arr)
-        # ax1.imshow(
-        #     np.maximum(0, np.minimum(1, unblurred_img / 255)),
-        #     extent=(-imsize, imsize, -imsize, imsize),
-        # )
+        fig, (ax1, ax2) = plt.subplots(1, 2)#/np.max(rings_arr)
+        ax1.imshow(
+            np.maximum(0, np.minimum(1, unblurred_img / 255)),
+            extent=(-imsize, imsize, -imsize, imsize),
+        )
 
         for key in target_positions:
             target_profile = target_positions[key]
@@ -206,12 +206,12 @@ if __name__=="__main__":
             R, M, C = target_ellipsoid(
                 position, orientation_new, spicey_time, target_name=f"'{key}'"
             )
-            ellipsoid_vals = render_ellipsoid(R, M, C, color="green", ax=ax2)
-            # ax2.plot(
-            #     ellipsoid_vals[0],
-            #     ellipsoid_vals[1],
-            #     color="green",
-            # )
+            ellipsoid_vals = render_ellipsoid(R, M, C, color="green", ax=ax2, plotting=True)
+            ax2.plot(
+                ellipsoid_vals[0],
+                ellipsoid_vals[1],
+                color="green",
+            )
         R_ring, M_ring, C_ring = target_ellipsoid(
             position, orientation_new, spicey_time, target_name="'SATURN BARYCENTER'"
         )
@@ -232,32 +232,32 @@ if __name__=="__main__":
             imscale=imsize,
         )
         # np.matmul(np.matmul(axis_rotmat(np.array([0, 0, 1]), 1), axis_rotmat(np.array([0, 1, 0]), 1)), M)
-        # ax2.imshow(
-        #     equi_to_ellipsoid(
-        #         np.ones((1,1)), R_ring, M_ring, np.array([-C_ring[0], C_ring[1], -C_ring[2]]), imscale=imsize
-        #     ),
-        #     extent=(-imsize, imsize, -imsize, imsize),
-        # )
-        # ax2.imshow(
-        #     equi_to_ellipsoid(
-        #         srtat, R, M, np.array([-C[0], C[1], -C[2]]), imscale=imsize
-        #     ),
-        #     extent=(-imsize, imsize, -imsize, imsize),
-        # )
+        ax2.imshow(
+            equi_to_ellipsoid(
+                np.ones((1,1)), R_ring, M_ring, np.array([-C_ring[0], C_ring[1], -C_ring[2]]), imscale=imsize
+            ),
+            extent=(-imsize, imsize, -imsize, imsize),
+        )
+        ax2.imshow(
+            equi_to_ellipsoid(
+                srtat, R, M, np.array([-C[0], C[1], -C[2]]), imscale=imsize
+            ),
+            extent=(-imsize, imsize, -imsize, imsize),
+        )
         ellipsoid_vals = render_ellipsoid(R_ring, M_ring, C_ring, color="green", ax=ax2)
-        # ax2.plot(
-        #     ellipsoid_vals[0],
-        #     ellipsoid_vals[1],
-        #     color="green",
-        # )
-        # ellipsoid_vals = render_ellipsoid(R_ring_inner, M_ring, C_ring, color="darkgreen", ax=ax2)
-        # ax2.plot(
-        #     ellipsoid_vals[0],
-        #     ellipsoid_vals[1],
-        #     color="darkgreen",
-        # )
-        #
-        # fig.suptitle(
-        #     "equi_to_ellipsoid(srtat,np.roll(np.roll(R,2,axis=1),2,axis=0),M,C)"
-        # )
-        # plt.show()
+        ax2.plot(
+            ellipsoid_vals[0],
+            ellipsoid_vals[1],
+            color="green",
+        )
+        ellipsoid_vals = render_ellipsoid(R_ring_inner, M_ring, C_ring, color="darkgreen", ax=ax2)
+        ax2.plot(
+            ellipsoid_vals[0],
+            ellipsoid_vals[1],
+            color="darkgreen",
+        )
+        
+        fig.suptitle(
+            "equi_to_ellipsoid(srtat,np.roll(np.roll(R,2,axis=1),2,axis=0),M,C)"
+        )
+        plt.show()
