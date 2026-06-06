@@ -501,7 +501,7 @@ def render(position, orientation, timestamp, color=None, target_name=None):
             target_positions[target] = [target_path[0], np.absolute(radius_on_screen)]
     return target_positions
 
-def render_ellipsoid(R, M, C, color="green", ax=None, plotting=False):
+def render_ellipsoid(R, M, C, color=None, ax=None, plotting=False, label=""):
     if plotting:
         if ax is None:
             ax = plt.gca()
@@ -562,6 +562,7 @@ def render_ellipsoid(R, M, C, color="green", ax=None, plotting=False):
             + np.cos(np.linspace(0, 2 * math.pi, num=100, endpoint=True)) * longer_axis[1]
             + np.sin(np.linspace(0, 2 * math.pi, num=100, endpoint=True)) * shorter_axis[1],
             color=color,
+            label=label,
         )
     else:
         return [projected_C[0]
