@@ -14,7 +14,7 @@ import time
 from utils import *
 import numpy as np
 from get_cassini_frames import get_what_to_render
-
+from tqdm import tqdm
 
 
 
@@ -101,12 +101,35 @@ for k in range(3):
 
 np.savetxt("cassini_positions.csv",txyz,delimiter=",",fmt="%.16f",header="t,x,y,z,m00,m01,m02,m10,m11,m12,m20,m21,m22",comments="")
 
+all_cols = []
+all_ellipses_list = []
+col_names_list = []
+times_list = []
+for et_value in tqdm(et_values):
+    # try:
+    all_ellipses,col_names = get_what_to_render(et_value)
+    all_ellipses_list.append(all_ellipses)
+    col_names_list.append(col_names)
+    times_list.append(et_value)
+    for col_name in col_names:
+        if col_name not in all_cols:
+            all_cols.append(col_name)
+    # except Ec:
+    #     pass
+
 
 ellipses_list = []
-for et_value in et_values:
-    ellipses = get_what_to_render(et_value)
-    ellipses_list.append(ellipses)
-np.savetxt("ellipses_list.csv",ellipses_list,delimiter=",",fmt="%.16f",comments="")
+for i in range(len(all_ellipses_list)):
+    new_list = [0 for j in range(1+len(all_cols))]
+    new_list[0] = times_list[i]
+    for col_name in col_names_list[i]:
+        new_list[1+all_cols.index(col_name)] = all_ellipses_list[i][all_cols.index(col_name)]
+    ellipses_list.append(new_list)
+
+
+
+print(ellipses_list)
+np.savetxt("ellipses_list.csv",ellipses_list,delimiter=",",fmt="%.16f",header="t,"+",".join(all_cols),comments="")
 
 
 
