@@ -144,6 +144,57 @@ images = image_list
   }))
   .sort((a, b) => a.timestamp - b.timestamp);
 });
+function listToDict(arr) {
+  const result = {};
+  let currentKey = null;
+  let buffer = [];
+
+  for (let item of arr) {
+    // Detect if it's a key (non-number string)
+    if (isNaN(item)) {
+      // Save previous key if exists
+      if (currentKey && buffer.length) {
+        result[currentKey] = pairUp(buffer);
+      }
+
+      // Start new key
+      currentKey = item;
+      buffer = [];
+    } else {
+      buffer.push(parseFloat(item));
+    }
+  }
+
+  // Save last key
+  if (currentKey && buffer.length) {
+    result[currentKey] = pairUp(buffer);
+  }
+
+  return result;
+}
+
+// Helper to convert flat array into Nx2
+function pairUp(arr) {
+  const pairs = [];
+  for (let i = 0; i < arr.length; i += 2) {
+    pairs.push([arr[i], arr[i + 1]]);
+  }
+  return pairs;
+}
+
+let ellipse_data = [];
+loadCSVstr("ellipse_data.csv").then(data => {
+  ellipse_data = data;
+  console.log("ellipse_data",ellipse_data);
+
+  const input = [
+  "AASDF","0.7223","0.170731","0.73399103","0.13610412",
+  "GSDFSD","0.17223","0.2170731","0.733399103","0.413610412"
+];
+
+console.log(listToDict(input));
+console.log(listToDict(ellipse_data[0]));
+});
 
 
 
@@ -238,12 +289,59 @@ function redraw_minimap(){
 	<circle id="earth_circle" cx="'+(minimap.width.animVal.value*0.5)+'" cy="'+(minimap.height.animVal.value*0.5)+'" r="'+(10)+'" fill="#2244aa"/>\
 	<circle id="saturn_circle" cx="'+(minimap.width.animVal.value*0.5)+'" cy="'+(minimap.height.animVal.value*0.5)+'" r="'+(10)+'" fill="#ff9944"/>';
 }
+function transformPoints(points, options = {}) {
+  const {
+    scaleX = 1,
+    scaleY = 1,
+    translateX = 0,
+    translateY = 0,
+    rotate = 0, // radians
+    translateFirstOnly = false
+  } = options;
+
+  const cos = Math.cos(rotate);
+  const sin = Math.sin(rotate);
+
+  return points.map(([x, y], i) => {
+    // scale
+    let sx = x * scaleX;
+    let sy = y * scaleY;
+
+    // rotate
+    let rx = sx * cos - sy * sin;
+    let ry = sx * sin + sy * cos;
+
+    // translate
+    if (!translateFirstOnly || i === 0) {
+      rx += translateX;
+      ry += translateY;
+    }
+
+    return [rx, ry];
+  });
+}
+
+function arrToPath(A) {
+    let d = "";
+
+    for (let i = 0; i < A.length; i++) {
+        const x = A[i][0];
+        const y = A[i][1];
+
+        d += (i === 0 ? "M" : "L") + `${x} ${y} `;
+    }
+
+    d += "Z";
+
+    return d;
+}
 
 
-function ellipsePath(A, B, C, segments = 100) {
-    const [ax, ay] = A;
-    const [bx, by] = B;
-    const [cx, cy] = C;
+function ellipsePath(A, segments = 100) {
+console.log("A",A);
+    const [ax, ay] = A[0];
+    const [bx, by] = A[1];
+    const [cx, cy] = A[2];
 
     let d = "";
 
@@ -269,21 +367,18 @@ function redraw_simulation(){
 	let current_ellipses = positionAtTime(ellipse_positions,image_ts);
 	console.log("current_ellipses",current_ellipses);
 	const start = performance.now();
-	for(let i=0;i<(current_ellipses.length/6);i+=1){
-	  const elapsedMs = performance.now() - start;
-	  console.log(`Loop ${i}: ${elapsedMs.toFixed(2)} ms since start`);
-	  let sim_size = simulation.height.animVal.value*0.5;
-	  let fov = 0.0302;///(2003.44 / 200.77);
-		let A = [simulation.width.animVal.value*0.5+sim_size*current_ellipses[1+6*i]/fov,simulation.height.animVal.value*0.5+sim_size*current_ellipses[1+6*i+1]/fov];
-		let B = [sim_size*current_ellipses[1+6*i+2]/fov,sim_size*current_ellipses[1+6*i+3]/fov];
-		let C = [sim_size*current_ellipses[1+6*i+4]/fov,sim_size*current_ellipses[1+6*i+5]/fov];
-		//console.log(current_ellipses);
-		console.log("A,B,C");
-		console.log(A,B,C);
-		console.log(!(A[0]==0&&B[0]==0&&B[1]==0));
-		if(!(A[0]==0&&B[0]==0&&B[1]==0)){
-			fullstring = fullstring+'<path d="'+ellipsePath(A,B,C)+'" fill="none" stroke="black" stroke-width="2"/>';
-		}
+	console.log(ellipse_data[0]);
+	if(ellipse_data[0]!==undefined){
+	obj = listToDict(ellipse_data[0]);
+	  for (let key in obj) {
+	  console.log(simulation.height.animVal.value*0.5/0.0302);
+fullstring = fullstring+'<path d="'+ellipsePath(transformPoints(obj[key],{scaleX: simulation.height.animVal.value*0.5/0.0302*2003.44 / 200.77,
+  scaleY: simulation.height.animVal.value*0.5/0.0302*2003.44 / 200.77,
+  translateX: simulation.height.animVal.value*0.5,
+  translateY:simulation.height.animVal.value*0.5,
+  translateFirstOnly:true}))+'" fill="none" stroke="black" stroke-width="2"/>';
+
+	  }
 	}
 	simulation.innerHTML = fullstring;
 

@@ -549,6 +549,9 @@ def render_ellipsoid(R, M, C, color=None, ax=None, plotting=False, label=""):
             label=label,
         )
     else:
+        print("projected_C",projected_C)
+        print("longer_axis",longer_axis)
+        print("shorter_axis",shorter_axis)
         return [projected_C,longer_axis,shorter_axis]
         return [projected_C[0]
             + np.cos(np.linspace(0, 2 * math.pi, num=100, endpoint=True)) * longer_axis[0]

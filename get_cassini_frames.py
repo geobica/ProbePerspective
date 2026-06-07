@@ -9,17 +9,18 @@ from tqdm import tqdm
 import numpy as np
 import time
 import cv2
-from PIL import Image
 
 all_img_urls = []
 for item_name in os.listdir("../data/pds/cassini/"):
     if item_name.endswith(".IMG"):
         all_img_urls.append("../data/pds/cassini/" + f"{item_name}")
 
+print(all_img_urls)
 
 # extract the datetime from each image and store it in cassini_image_dates.npy because this takes a while to run and having the dates on hand already will be helpful later
 if not os.path.exists("cassini_image_dates.npy"):
     cassini_image_dates = []
+    print("")
     for img_url_i, img_url in enumerate(tqdm(all_img_urls)):
         data_time = get_img(img_url, justdate=True)
         if data_time is None:
@@ -41,32 +42,28 @@ def get_what_to_render(et_value):
     instrument = "CASSINI_ISS_WAC"
 
     spicey_time = et_value
-    try:
-        orientation = spice.pxform("J2000", instrument, spicey_time)
-        position, _ = spice.spkpos("Cassini", spicey_time, "J2000", "NONE", ORIGIN_BODY)
-        target_positions = render(
-            position,
-            orientation,
-            spicey_time,
-            "green",
-            target_name="vestigial",
-        )
-    except:
-        return [],[]
-    if not len(target_positions):
-        return [],[]
+    orientation = spice.pxform("J2000", instrument, spicey_time)
+    position, _ = spice.spkpos("Cassini", spicey_time, "J2000", "NONE", ORIGIN_BODY)
+    target_positions = render(
+        position,
+        orientation,
+        spicey_time,
+        "green",
+        target_name="vestigial",
+    )
+    print("target_positions",target_positions)
 
 
-    # fig, (ax1, ax2) = plt.subplots(1, 2)#/np.max(rings_arr)
-    # ax1.imshow(
-    #     np.maximum(0, np.minimum(1, unblurred_img / 255)),
-    #     extent=(-imsize, imsize, -imsize, imsize),
-    # )
-
-    col_names = []
+    fig, (ax1, ax2) = plt.subplots(1, 2)#/np.max(rings_arr)
+    ax1.imshow(
+        np.maximum(0, np.minimum(1, unblurred_img / 255)),
+        extent=(-imsize, imsize, -imsize, imsize),
+    )
 
     for key in target_positions:
         target_profile = target_positions[key]
+        print("target_profile",target_profile)
+        print("key",key)
 
         if target_profile is None:
             continue
@@ -83,13 +80,18 @@ def get_what_to_render(et_value):
         R, M, C = target_ellipsoid(
             position, orientation_new, spicey_time, target_name=f"'{key}'"
         )
-        ellipsoid_vals = render_ellipsoid(R, M, C, color="green", ax=None)
-        all_ellipses = all_ellipses+[ellipsoid_vals[0][0],ellipsoid_vals[0][1],ellipsoid_vals[1][0],ellipsoid_vals[1][1],ellipsoid_vals[2][0],ellipsoid_vals[2][1]]
-        col_names = col_names+[f"{key}_centx",f"{key}_centy",f"{key}_majx",f"{key}_majy",f"{key}_minx",f"{key}_miny"]
+        ellipsoid_vals = render_ellipsoid(R, M, C, color="green", ax=ax2)
+        all_ellipses.append(ellipsoid_vals)
 
+        print("position:",position)
+        print("orientation_new:",orientation_new)
+        print("spicey_time:",spicey_time)
     R_ring, M_ring, C_ring = target_ellipsoid(
         position, orientation_new, spicey_time, target_name="'SATURN BARYCENTER'"
     )
+    print("R_ring",R_ring)
+    print("M_ring",M_ring)
+    print("C_ring",C_ring)
     R_ring[0,0] = 60300+80000
     R_ring[1,1] = 60300+80000
     R_ring[2,2] = 1
@@ -98,29 +100,16 @@ def get_what_to_render(et_value):
     R_ring_inner[1,1] = 60300+7000
     rings_arr = draw_saturn_rings(orientation_new, spicey_time, imscale=imsize,imsize=1024)
 
-    ellipsoid_vals = render_ellipsoid(R_ring, M_ring, C_ring, color="green")
-    key = "outerring"
-    all_ellipses = all_ellipses+[ellipsoid_vals[0][0],ellipsoid_vals[0][1],ellipsoid_vals[1][0],ellipsoid_vals[1][1],ellipsoid_vals[2][0],ellipsoid_vals[2][1]]
-    col_names = col_names+[f"{key}_centx",f"{key}_centy",f"{key}_majx",f"{key}_majy",f"{key}_minx",f"{key}_miny"]
+    ellipsoid_vals = render_ellipsoid(R_ring, M_ring, C_ring, color="green", ax=ax2)
+    all_ellipses.append(ellipsoid_vals)
 
-    ellipsoid_vals = render_ellipsoid(R_ring_inner, M_ring, C_ring, color="darkgreen")
-    key = "outerring"
-    all_ellipses = all_ellipses+[ellipsoid_vals[0][0],ellipsoid_vals[0][1],ellipsoid_vals[1][0],ellipsoid_vals[1][1],ellipsoid_vals[2][0],ellipsoid_vals[2][1]]
-    col_names = col_names+[f"{key}_centx",f"{key}_centy",f"{key}_majx",f"{key}_majy",f"{key}_minx",f"{key}_miny"]
+    ellipsoid_vals = render_ellipsoid(R_ring_inner, M_ring, C_ring, color="darkgreen", ax=ax2)
+    all_ellipses.append(ellipsoid_vals)
 
-    return all_ellipses,col_names
-
-from datetime import datetime, timezone
+    return all_ellipses
 
 
-# all_images = []
-# for filename in np.sort(os.listdir("images")):
-#     dt = datetime.strptime(f"{'.'.join(filename.split('.')[:-1])}", "%Y-%jT%H:%M:%S.%f")
-#     timestamp = dt.replace(tzinfo=timezone.utc).timestamp()
-#     all_images.append(['"'+str('.'.join(filename.split('.')[:-1]))+'"',f"{timestamp}"])
 
-# np.savetxt("image_list.csv",all_images,delimiter=",",fmt="%s",header=",".join(["name","timestamp"]),comments="")
-# rsdrsdrsdrsd
 if __name__=="__main__":
     cassini_image_dates = np.load("cassini_image_dates.npy", allow_pickle=True)
 
@@ -157,18 +146,14 @@ if __name__=="__main__":
         )
         unblurred_img = 255 * np.maximum(0, np.minimum(1, (unblurred_img).astype(float)))
 
-        # # Convert to image and save
-        # img = Image.fromarray(unblurred_img.astype("uint8"))
-        # img.save(f"images/{str(data_time[2]['START_TIME'])}.png")
-
-        # continue
-
         # plt.imshow(unblurred_img)
         # plt.show()
 
         spicey_time = spice.str2et(str(data_time[2]["START_TIME"]))
+        print("spicey_time",spicey_time)
         orientation = spice.pxform("J2000", instrument, spicey_time)
         position, _ = spice.spkpos("Cassini", spicey_time, "J2000", "NONE", ORIGIN_BODY)
+        print("TARGET_NAME",data_time[2]["TARGET_NAME"])
         target_positions = render(
             position,
             orientation,
@@ -176,6 +161,7 @@ if __name__=="__main__":
             "green",
             target_name=data_time[2]["TARGET_NAME"],
         )
+        print("target_positions",target_positions)
 
 
         fig, (ax1, ax2) = plt.subplots(1, 2)#/np.max(rings_arr)
@@ -207,14 +193,14 @@ if __name__=="__main__":
             R, M, C = target_ellipsoid(
                 position, orientation_new, spicey_time, target_name=f"'{key}'"
             )
-            ellipsoid_vals = render_ellipsoid(R, M, C, color="green", ax=ax2, plotting=True)
+            ellipsoid_vals = render_ellipsoid(R, M, C, label=f"'{key}'", ax=ax2)
             ax2.plot(
                 ellipsoid_vals[0],
                 ellipsoid_vals[1],
                 label=f"'{key}'"
             )
             ellipse_data_row.append(key)
-            ellipse_data_row.append(",".join(([",".join([str(el_el) for el_el in el]) for el in np.array(ellipsoid_vals).T])))
+            ellipse_data_row.append(",".join(([",".join([format(el_el, '.10f') for el_el in el]) for el in np.array(ellipsoid_vals)])))
         R_ring, M_ring, C_ring = target_ellipsoid(
             position, orientation_new, spicey_time, target_name="'SATURN BARYCENTER'"
         )
