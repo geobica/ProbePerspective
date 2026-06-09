@@ -36,6 +36,7 @@ const SPICE_OFFSET = 946727935.816; // difference between unix and J2000
 
 function findTimeIndex(data, t){
   const n = data.length;
+  console.log("t-SPICE_OFFSET",t-SPICE_OFFSET);
 
   if(n < 2) return -1;
 
@@ -67,20 +68,6 @@ function progress(A, B, p){
   return A.map((a, i) => p * a + (1 - p) * B[i]);
 }
 
-function data2AtTime(data2, data, t){
-	let i=findTimeIndex(data, t);
-	if(i==-1){
-		return [0,0,0];
-	}
-	let before_xyz = data2[i];
-	//console.log("before_xyz",i);
-	//console.log(data2.length);
-	return before_xyz;
-	let after_xyz = data2[Math.min(data.length-1,i+1)];
-	let t_xyz = progress(before_xyz,after_xyz,((t-SPICE_OFFSET)-before_xyz[0])/(after_xyz[0]-before_xyz[0]));
-	return before_xyz;//t_xyz;
-}
-
 function positionAtTime(data, t){
 	let i=findTimeIndex(data, t);
 	if(i==-1){
@@ -96,7 +83,6 @@ function positionAtTime(data, t){
 	return before_xyz;//t_xyz;
 }
 
-
 async function loadCSV(url){
   const response = await fetch(url);
   const text = await response.text();
@@ -105,6 +91,7 @@ async function loadCSV(url){
 
   return rows;
 }
+
 async function loadCSVstr(url){
   const response = await fetch(url);
   const text = await response.text();
@@ -132,13 +119,12 @@ loadCSV("ellipses_list.csv").then(data => {
 });
 let image_list = [];
 // Skip header row and normalize data
-let images = [];//
+let images = [];
 loadCSVstr("image_list.csv").then(data => {
   image_list = data;
 images = image_list
   .slice(1)
   .map(([name, ts]) => ({
-    // remove quotes like "2011-..."
     name: name.replace(/"/g, ""),
     timestamp: parseFloat(ts)
   }))
@@ -148,32 +134,22 @@ function listToDict(arr) {
   const result = {};
   let currentKey = null;
   let buffer = [];
-
   for (let item of arr) {
-    // Detect if it's a key (non-number string)
     if (isNaN(item)) {
-      // Save previous key if exists
       if (currentKey && buffer.length) {
         result[currentKey] = pairUp(buffer);
       }
-
-      // Start new key
       currentKey = item;
       buffer = [];
     } else {
       buffer.push(parseFloat(item));
     }
   }
-
-  // Save last key
   if (currentKey && buffer.length) {
     result[currentKey] = pairUp(buffer);
   }
-
   return result;
 }
-
-// Helper to convert flat array into Nx2
 function pairUp(arr) {
   const pairs = [];
   for (let i = 0; i < arr.length; i += 2) {
@@ -186,17 +162,7 @@ let ellipse_data = [];
 loadCSVstr("ellipse_data.csv").then(data => {
   ellipse_data = data;
   console.log("ellipse_data",ellipse_data);
-
-  const input = [
-  "AASDF","0.7223","0.170731","0.73399103","0.13610412",
-  "GSDFSD","0.17223","0.2170731","0.733399103","0.413610412"
-];
-
-console.log(listToDict(input));
-console.log(listToDict(ellipse_data[0]));
 });
-
-
 
 // Binary search for greatest timestamp < target
 let image_ts = 0;
@@ -368,10 +334,14 @@ function redraw_simulation(){
 	console.log("current_ellipses",current_ellipses);
 	const start = performance.now();
 	console.log(ellipse_data[0]);
-	if(ellipse_data[0]!==undefined){
-	obj = listToDict(ellipse_data[0]);
-	  for (let key in obj) {
-	  console.log(simulation.height.animVal.value*0.5/0.0302);
+	console.log("clicked_ts",clicked_ts);
+	console.log("findTimeIndex(ellipse_data, clicked_ts)");
+	console.log(findTimeIndex(ellipse_data, clicked_ts));
+	let closest_index = findTimeIndex(ellipse_data, clicked_ts);
+	if(ellipse_data[closest_index]!==undefined){
+	  obj = listToDict(ellipse_data[closest_index]);
+      for (let key in obj) {
+		console.log(simulation.height.animVal.value*0.5/0.0302);
 fullstring = fullstring+'<path d="'+ellipsePath(transformPoints(obj[key],{scaleX: simulation.height.animVal.value*0.5/0.0302*2003.44 / 200.77,
   scaleY: simulation.height.animVal.value*0.5/0.0302*2003.44 / 200.77,
   translateX: simulation.height.animVal.value*0.5,
