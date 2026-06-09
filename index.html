@@ -331,27 +331,24 @@ function redraw_simulation(){
 	<circle id="earth_center" cx="'+(simulation.width.animVal.value*0.5)+'" cy="'+(simulation.height.animVal.value*0.5)+'" r="'+(10)+'" fill="#2244aa"/>\
 	<circle id="saturn_center" cx="'+(simulation.width.animVal.value*0.5)+'" cy="'+(simulation.height.animVal.value*0.5)+'" r="'+(10)+'" fill="#ff9944"/>';
 	let current_ellipses = positionAtTime(ellipse_positions,image_ts);
-	console.log("current_ellipses",current_ellipses);
 	const start = performance.now();
-	console.log(ellipse_data[0]);
-	console.log("clicked_ts",clicked_ts);
-	console.log("findTimeIndex(ellipse_data, clicked_ts)");
-	console.log(findTimeIndex(ellipse_data, clicked_ts));
 	let closest_index = findTimeIndex(ellipse_data, clicked_ts);
 	if(ellipse_data[closest_index]!==undefined){
 	  obj = listToDict(ellipse_data[closest_index]);
+	  console.log("ellipse_data[closest_index]",ellipse_data[closest_index][1]);
+	  let camera_multiplier = 1;
+	  if(ellipse_data[closest_index][1]=="CASSINI_ISS_NAC"){
+	  	camera_multiplier = 2003.44 / 200.77;
+	  }
       for (let key in obj) {
-		console.log(simulation.height.animVal.value*0.5/0.0302);
-fullstring = fullstring+'<path d="'+ellipsePath(transformPoints(obj[key],{scaleX: simulation.height.animVal.value*0.5/0.0302*2003.44 / 200.77,
-  scaleY: simulation.height.animVal.value*0.5/0.0302*2003.44 / 200.77,
+fullstring = fullstring+'<path id="ellipse_'+key+'" d="'+ellipsePath(transformPoints(obj[key],{scaleX: simulation.height.animVal.value*0.5/0.0302*camera_multiplier,
+  scaleY: -simulation.height.animVal.value*0.5/0.0302*camera_multiplier,
   translateX: simulation.height.animVal.value*0.5,
   translateY:simulation.height.animVal.value*0.5,
   translateFirstOnly:true}))+'" fill="none" stroke="black" stroke-width="2"/>';
-
 	  }
 	}
 	simulation.innerHTML = fullstring;
-
 }
 
 function extractRotmat(arr){

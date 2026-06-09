@@ -153,6 +153,7 @@ if __name__=="__main__":
             spicey_time = spice.str2et(str(data_time[2]["START_TIME"]))
             print("spicey_time",spicey_time)
             ellipse_data_row.append(str(spicey_time))
+            ellipse_data_row.append(instrument)
             orientation = spice.pxform("J2000", instrument, spicey_time)
             position, _ = spice.spkpos("Cassini", spicey_time, "J2000", "NONE", ORIGIN_BODY)
             print("TARGET_NAME",data_time[2]["TARGET_NAME"])
@@ -166,11 +167,11 @@ if __name__=="__main__":
             print("target_positions",target_positions)
 
 
-            # fig, (ax1, ax2) = plt.subplots(1, 2)#/np.max(rings_arr)
-            # ax1.imshow(
-            #     np.maximum(0, np.minimum(1, unblurred_img / 255)),
-            #     extent=(-imsize, imsize, -imsize, imsize),
-            # )
+            fig, (ax1, ax2) = plt.subplots(1, 2)#/np.max(rings_arr)
+            ax1.imshow(
+                np.maximum(0, np.minimum(1, unblurred_img / 255)),
+                extent=(-imsize, imsize, -imsize, imsize),
+            )
 
             for key in target_positions:
                 target_profile = target_positions[key]
@@ -196,9 +197,17 @@ if __name__=="__main__":
                     position, orientation_new, spicey_time, target_name=f"'{key}'"
                 )
                 ellipsoid_vals = render_ellipsoid(R, M, C, label=f"'{key}'")
+
+                ellipsoid_coords = [ellipsoid_vals[0][0]
+            + np.cos(np.linspace(0, 2 * math.pi, num=100, endpoint=True)) * ellipsoid_vals[1][0]
+            + np.sin(np.linspace(0, 2 * math.pi, num=100, endpoint=True)) * ellipsoid_vals[2][0],
+            ellipsoid_vals[0][1]
+            + np.cos(np.linspace(0, 2 * math.pi, num=100, endpoint=True)) * ellipsoid_vals[1][1]
+            + np.sin(np.linspace(0, 2 * math.pi, num=100, endpoint=True)) * ellipsoid_vals[2][1]]
+
                 # ax2.plot(
-                #     ellipsoid_vals[0],
-                #     ellipsoid_vals[1],
+                #     ellipsoid_coords[0],
+                #     ellipsoid_coords[1],
                 #     label=f"'{key}'"
                 # )
                 ellipse_data_row.append(key)
