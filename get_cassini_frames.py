@@ -251,7 +251,13 @@ if __name__=="__main__":
             #     ellipsoid_vals[1],
             #     color="green",
             # )
+            ellipse_data_row.append("OUTER RING")
+            ellipse_data_row.append(",".join(([",".join([format(el_el, '.10f') for el_el in el]) for el in np.array(ellipsoid_vals)])))
+
             ellipsoid_vals = render_ellipsoid(R_ring_inner, M_ring, C_ring, color="darkgreen")
+            ellipse_data_row.append("INNER RING")
+            ellipse_data_row.append(",".join(([",".join([format(el_el, '.10f') for el_el in el]) for el in np.array(ellipsoid_vals)])))
+
             # ax2.plot(
             #     ellipsoid_vals[0],
             #     ellipsoid_vals[1],
