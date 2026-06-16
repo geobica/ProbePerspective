@@ -32,3 +32,8 @@ Commit five–N:
  - A list of loaded images shows which came before and next
 
 I haven't documented the last few because I've been busy and working on this only sporadically, but the past few changes have been designed to help with viewing individual images from the Cassini mission and see where the predicted positions of the moons were at that frame in time. I still need to rework the simulation to work in a realistic way when sliding gradually through time.
+
+Commit N+1 (I oughta make a new way of numbering this):
+ - The simulation now moves gradually, though not with perfect precision
+
+I need it to be that the timeline shows different zoom levels, so you can see where nearby image captures are spaced temporally around where you are viewing.
