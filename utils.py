@@ -8,7 +8,7 @@ from project_ellipsoid import ellipsoid_to_equi, equi_to_ellipsoid
 
 ORIGIN_BODY = "Sun"
 SATELLITE_DICT = {"TITAN": "SATURN BARYCENTER"}
-TARGETS = ["SUN", "SATURN BARYCENTER", "TITAN", "ENCELADUS", "DIONE"]
+TARGETS = ["SUN", "SATURN BARYCENTER", "TITAN", "ENCELADUS", "DIONE", "MIMAS", "RHEA", "IAPETUS", "TETHYS"]
 RADIUS = {
     "SATURN": [60268, 60268, 54364, 58232],
     "SATURN BARYCENTER": [60268, 60268, 54364, 58232],
@@ -20,6 +20,10 @@ RADIUS = {
     ],
     "ENCELADUS": [513.2 / 2, 502.8 / 2, 496.6 / 2, 252.1],
     "DIONE": [1128.8 / 2, 1128.8 / 2, 1119.2 / 2, 561.4],
+    "MIMAS": [415.6/2,393.4/2,381.2/2],
+    "RHEA": [1532.4/2,1525.6/2,1524.4/2],
+    "IAPETUS": [1492/2,1492/2,1424/2],
+    "TETHYS": [1076.8/2,1057.4/2,1052.6/2],
 }  # km
 
 def normalize(arr):
@@ -485,7 +489,7 @@ def render(position, orientation, timestamp, color=None, target_name=None):
             # print(target,e)
     return target_positions
 
-def render_ellipsoid(R, M, C, color="green", ax=None, plotting=False):
+def render_ellipsoid(R, M, C, color=None, ax=None, plotting=False, label=""):
     if plotting:
         if ax is None:
             ax = plt.gca()
@@ -546,8 +550,12 @@ def render_ellipsoid(R, M, C, color="green", ax=None, plotting=False):
             + np.cos(np.linspace(0, 2 * math.pi, num=100, endpoint=True)) * longer_axis[1]
             + np.sin(np.linspace(0, 2 * math.pi, num=100, endpoint=True)) * shorter_axis[1],
             color=color,
+            label=label,
         )
     else:
+        print("projected_C",projected_C)
+        print("longer_axis",longer_axis)
+        print("shorter_axis",shorter_axis)
         return [projected_C,longer_axis,shorter_axis]
         return [projected_C[0]
             + np.cos(np.linspace(0, 2 * math.pi, num=100, endpoint=True)) * longer_axis[0]

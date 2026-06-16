@@ -27,3 +27,8 @@ Commit four:
 
 For some reason the Earth is jittery, which requires further investigation.
 
+Commit five–N:
+ - Images display and sync with the ellipses drawn in the widget to the left
+ - A list of loaded images shows which came before and next
+
+I haven't documented the last few because I've been busy and working on this only sporadically, but the past few changes have been designed to help with viewing individual images from the Cassini mission and see where the predicted positions of the moons were at that frame in time. I still need to rework the simulation to work in a realistic way when sliding gradually through time.
