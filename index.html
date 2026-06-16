@@ -76,7 +76,11 @@ function positionAtTime(data, t){
   }
   let before_xyz = data[i];
   let after_xyz = data[Math.min(data.length-1,i+1)];
-  let t_xyz = progress(before_xyz,after_xyz,((t-SPICE_OFFSET)-before_xyz[0])/(after_xyz[0]-before_xyz[0]));
+  let t_xyz = progress(before_xyz,after_xyz,((t-SPICE_OFFSET)-after_xyz[0])/(before_xyz[0]-after_xyz[0]));
+  // replace nans with what they are in the before_xyz, as these shouldn't change and are there as referents
+  t_xyz = t_xyz.map((value, index) =>
+    Number.isNaN(value) ? before_xyz[index] : value
+  );
   return t_xyz;
 }
 
@@ -333,21 +337,20 @@ function redraw_simulation(){
   let fullstring = '<circle id="cassini_center" cx="'+(simulation.width.animVal.value*0.5)+'" cy="'+(simulation.height.animVal.value*0.5)+'" r="'+(10)+'" fill="#aa8822"/>\
   <circle id="earth_center" cx="'+(simulation.width.animVal.value*0.5)+'" cy="'+(simulation.height.animVal.value*0.5)+'" r="'+(10)+'" fill="#2244aa"/>\
   <circle id="saturn_center" cx="'+(simulation.width.animVal.value*0.5)+'" cy="'+(simulation.height.animVal.value*0.5)+'" r="'+(10)+'" fill="#ff9944"/>';
-  let current_ellipses = positionAtTime(ellipse_positions,image_ts);
+  let current_ellipses = positionAtTime(ellipse_data,clicked_ts);
   const start = performance.now();
-  let closest_index = findTimeIndex(ellipse_data, clicked_ts);
-  if(ellipse_data[closest_index]!==undefined){
-    obj = listToDict(ellipse_data[closest_index]);
+  if(current_ellipses!==undefined){
+    obj = listToDict(current_ellipses);
     let camera_multiplier = 1;
-    if(ellipse_data[closest_index][1]=="CASSINI_ISS_NAC"){
+    if(current_ellipses[1]=="CASSINI_ISS_NAC"){
       camera_multiplier = 2003.44 / 200.77;
     }
-      for(let key in obj){
-fullstring = fullstring+'<path id="ellipse_'+key+'" d="'+ellipsePath(transformPoints(obj[key],{scaleX: simulation.height.animVal.value*0.5/0.0302*camera_multiplier,
-  scaleY: -simulation.height.animVal.value*0.5/0.0302*camera_multiplier,
-  translateX: simulation.height.animVal.value*0.5,
-  translateY:simulation.height.animVal.value*0.5,
-  translateFirstOnly:true}))+'" fill="none" stroke="black" stroke-width="2"/>';
+    for(let key in obj){
+      fullstring = fullstring+'<path id="ellipse_'+key+'" d="'+ellipsePath(transformPoints(obj[key],{scaleX: simulation.height.animVal.value*0.5/0.0302*camera_multiplier,
+          scaleY: -simulation.height.animVal.value*0.5/0.0302*camera_multiplier,
+          translateX: simulation.height.animVal.value*0.5,
+          translateY:simulation.height.animVal.value*0.5,
+          translateFirstOnly:true}))+'" fill="none" stroke="black" stroke-width="2"/>';
     }
   }
   simulation.innerHTML = fullstring;
@@ -454,17 +457,12 @@ document.addEventListener("mousedown", (event) => {
   }
 
   //imagelist
-  console.log(event.clientX>=imagelist.x.animVal.value,event.clientX<imagelist.x.animVal.value+imagelist.width.animVal.value,event.clientY>=imagelist.y.animVal.value,event.clientY<imagelist.y.animVal.value+imagelist.height.animVal.value);
-  console.log(event.clientX,imagelist.x.animVal.value,event.clientX,imagelist.x.animVal.value+imagelist.width.animVal.value,event.clientY,imagelist.y.animVal.value,event.clientY,imagelist.y.animVal.value+imagelist.height.animVal.value);
-  console.log(imagelist.getBoundingClientRect().left);
   if(event.clientX>=imagelist.getBoundingClientRect().left&&event.clientX<imagelist.getBoundingClientRect().right&&event.clientY>=imagelist.getBoundingClientRect().top&&event.clientY<imagelist.getBoundingClientRect().bottom){
     let selected_square = [Math.floor((event.clientX-imagelist.getBoundingClientRect().left)/50),Math.floor((event.clientY-imagelist.getBoundingClientRect().top)/50)];
-    console.log("selected_square",selected_square);
     let new_image_id = start_row*10+selected_square[1]*10+selected_square[0];
     if(new_image_id>=0&&new_image_id<images.length){
-      let new_ts = (images[new_image_id].timestamp+images[new_image_id+1].timestamp)/2;
-      clicked_ts = new_ts;
-      console.log("clicked_ts",clicked_ts,new_ts);
+      clicked_ts = images[new_image_id].timestamp+1;
+      // clicked_ts = (images[new_image_id].timestamp+images[new_image_id+1].timestamp)/2;
       redraw_time();
     }
   }
