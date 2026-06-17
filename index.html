@@ -126,6 +126,7 @@ loadCSVstr("image_list.csv").then(data => {
       }))
       .sort((a, b) => a.timestamp - b.timestamp);
   redraw_imagelist();
+  redraw_timeline();
 });
 function listToDict(arr){
   const result = {};
@@ -212,6 +213,12 @@ let greybox_end_x = timeline.width.animVal.value-timetext_width-timeline.height.
 let timeline_start_ts = Math.floor(new Date("1997-10-15T08:43:00").getTime() / 1000); // Source: wikipedia lmao
 let timeline_end_ts = Math.floor(new Date("2017-09-15T11:55:46").getTime() / 1000);
 
+let entered_start = [];
+let entered_end = [];
+
+let enterables = [];
+let exitables = [];
+
 let playing_time = false;
 
 let clicked_ts = timeline_start_ts;
@@ -219,10 +226,177 @@ let clicked_ts = timeline_start_ts;
 function redraw_timeline(){
   greybox_start_x = timeline.height.animVal.value*0.7+dropdown_width+playbutton_width;
   greybox_end_x = timeline.width.animVal.value-timetext_width-timeline.height.animVal.value*0.6;
-  timeline.innerHTML = '<rect x="'+(greybox_start_x)+'" y="'+(timeline.height.animVal.value*0.4)+'" width="'+(greybox_end_x-greybox_start_x)+'" height="'+(timeline.height.animVal.value*0.2)+'" fill="#777777"/>\
-  <rect id="handle" x="'+(greybox_start_x-5)+'" y="'+(timeline.height.animVal.value*0.2)+'" width="'+(10)+'" height="'+(timeline.height.animVal.value*0.6)+'" fill="#aaaaaa"/>\
-  <text id="playbutton" class="prevent-select" x="'+(timeline.height.animVal.value*0.5+dropdown_width+playbutton_width*0.5)+'" y="'+(timeline.height.animVal.value*0.5)+'" text-anchor="middle" dominant-baseline="middle" class="small">▶️</text>\
-  <text id="settime" x="'+(timeline.width.animVal.value-timetext_width/2-timeline.height.animVal.value*0.3)+'" y="'+(timeline.height.animVal.value*0.5)+'" text-anchor="middle" dominant-baseline="middle" class="small">My</text>';
+  timeline_code = '<rect x="'+(greybox_start_x)+'" y="'+(timeline.height.animVal.value*0.4)+'" width="'+(greybox_end_x-greybox_start_x)+'" height="'+(timeline.height.animVal.value*0.2)+'" fill="#777777"/>\
+        <rect id="handle" x="'+(greybox_start_x-5)+'" y="'+(timeline.height.animVal.value*0.2)+'" width="'+(10)+'" height="'+(timeline.height.animVal.value*0.6)+'" fill="#aaaaaa"/>\
+        <text id="playbutton" class="prevent-select" x="'+(timeline.height.animVal.value*0.5+dropdown_width+playbutton_width*0.5)+'" y="'+(timeline.height.animVal.value*0.5)+'" text-anchor="middle" dominant-baseline="middle" class="small">▶️</text>\
+        <text id="settime" x="'+(timeline.width.animVal.value-timetext_width/2-timeline.height.animVal.value*0.3)+'" y="'+(timeline.height.animVal.value*0.5)+'" text-anchor="middle" dominant-baseline="middle" class="small">[time]</text>';
+
+  let current_zoom_size = timeline_end_ts-timeline_start_ts;
+  let current_zoom_type = 0;
+  if(current_zoom_size<1.5*365*86400){
+    current_zoom_type = 1;
+  }
+  if(current_zoom_size<1.5*30*86400){
+    current_zoom_type = 2;
+  }
+  if(current_zoom_size<1.5*7*86400){
+    current_zoom_type = 3;
+  }
+  if(current_zoom_size<1.5*1*86400){
+    current_zoom_type = 4;
+  }
+  if(current_zoom_size<1.5*0.25*86400){
+    current_zoom_type = 5;
+  }
+  console.log("current_zoom_type",current_zoom_type,current_zoom_size==0);
+
+  if(current_zoom_type==0){
+    enterables = [];
+    for(let i=1997;i<2018;i+=1){
+      // rect for start of year to end of year
+      enterables.push([Math.floor(new Date(i+"-01-01T00:00:00").getTime() / 1000),Math.floor(new Date((i+1)+"-01-01T00:00:00").getTime() / 1000),[i,1,1,0,0,0],[i+1,1,1,0,0,0]]);
+      let start_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(Math.floor(new Date(i+"-01-01T00:00:00").getTime() / 1000)-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
+      let end_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(Math.floor(new Date((i+1)+"-01-01T00:00:00").getTime() / 1000)-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
+      let piece_color = '#000000';
+      if(i%2==0){
+        piece_color = '#ffff00';
+      }
+      timeline_code += '<rect x="'+(start_x)+'" y="'+(timeline.height.animVal.value*0.4)+'" width="'+(end_x-start_x)+'" height="'+(timeline.height.animVal.value*0.2)+'" fill="'+piece_color+'"/>';
+      timeline_code += '<text class="timelabel prevent-select" x="'+((start_x+end_x)/2)+'" y="'+(timeline.height.animVal.value*0.5)+'" text-anchor="middle" dominant-baseline="middle" fill="#777777" class="small">'+i+'</text>';
+    }
+    exitables = [];
+    exitables.push([Math.floor(new Date("1997-10-15T08:43:00").getTime() / 1000),Math.floor(new Date("2017-09-15T11:55:46").getTime() / 1000),[1997,10,15,8,43,0],[2017,9,15,11,55,46]]);
+  }else if(current_zoom_type==1){
+    enterables = [];
+    for(let i=1;i<13;i+=1){
+      let yearstring = ""+entered_start[0];
+      let yearstring2 = ""+entered_start[0];
+      let monthstring = ""+i;
+      if(monthstring.length==1){
+        monthstring = "0"+monthstring;
+      }
+      let monthstring2 = ""+(i+1);
+      if(monthstring2.length==1){
+        monthstring2 = "0"+monthstring2;
+      }
+      if(i+1>12){
+        monthstring2 = "01";
+        yearstring2 = ""+(entered_start[0]+1);
+      }
+      let month_names = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+      enterables.push([Math.floor(new Date(yearstring+"-"+monthstring+"-01T00:00:00").getTime() / 1000),Math.floor(new Date(yearstring2+"-"+monthstring2+"-01T00:00:00").getTime() / 1000),[parseInt(yearstring),parseInt(monthstring),1,0,0,0],[parseInt(yearstring2),parseInt(monthstring2),1,0,0,0]]);
+      let start_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(Math.floor(new Date(yearstring+"-"+monthstring+"-01T00:00:00").getTime() / 1000)-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
+      let end_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(Math.floor(new Date(yearstring2+"-"+monthstring2+"-01T00:00:00").getTime() / 1000)-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
+      let piece_color = '#000000';
+      if(i%2==0){
+        piece_color = '#ffff00';
+      }
+      timeline_code += '<rect x="'+(start_x)+'" y="'+(timeline.height.animVal.value*0.4)+'" width="'+(end_x-start_x)+'" height="'+(timeline.height.animVal.value*0.2)+'" fill="'+piece_color+'"/>';
+      timeline_code += '<text class="timelabel prevent-select" x="'+((start_x+end_x)/2)+'" y="'+(timeline.height.animVal.value*0.5)+'" text-anchor="middle" dominant-baseline="middle" fill="#777777" class="small">'+month_names[i-1]+'</text>';
+    }
+    exitables = [];
+    exitables.push([Math.floor(new Date("1997-10-15T08:43:00").getTime() / 1000),Math.floor(new Date("2017-09-15T11:55:46").getTime() / 1000),[1997,10,15,8,43,0],[2017,9,15,11,55,46]]);
+  }else if(current_zoom_type==2){
+    enterables = [];
+    for(let i=0;i<6;i+=1){
+      let yearstring = ""+entered_start[0];
+      let monthstring = ""+entered_start[1];
+      if(monthstring.length==1){
+        monthstring = "0"+monthstring;
+      }
+      let start_ts = Math.floor(new Date(yearstring+"-"+monthstring+"-01T00:00:00").getTime() / 1000)+86400*i*5;
+      let end_ts = Math.floor(new Date(yearstring+"-"+monthstring+"-01T00:00:00").getTime() / 1000)+86400*(i+1)*5;
+      enterables.push([start_ts,end_ts,[parseInt(yearstring),parseInt(monthstring),1+5*i,0,0,0],[parseInt(yearstring),parseInt(monthstring),1+5*(i+1),0,0,0]]);
+      let start_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(start_ts-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
+      let end_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(end_ts-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
+      let piece_color = '#000000';
+      if(i%2==0){
+        piece_color = '#ffff00';
+      }
+    }
+    for(let i=0;i<31;i+=1){
+      let yearstring = ""+entered_start[0];
+      let monthstring = ""+entered_start[1];
+      if(monthstring.length==1){
+        monthstring = "0"+monthstring;
+      }
+      let start_ts = Math.floor(new Date(yearstring+"-"+monthstring+"-01T00:00:00").getTime() / 1000)+86400*i;
+      let end_ts = Math.floor(new Date(yearstring+"-"+monthstring+"-01T00:00:00").getTime() / 1000)+86400*(i+1);
+      let start_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(start_ts-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
+      let end_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(end_ts-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
+      let piece_color = '#000000';
+      if(i%2==0){
+        piece_color = '#ffff00';
+      }
+      timeline_code += '<rect x="'+(start_x)+'" y="'+(timeline.height.animVal.value*0.4)+'" width="'+(end_x-start_x)+'" height="'+(timeline.height.animVal.value*0.2)+'" fill="'+piece_color+'"/>';
+      timeline_code += '<text class="timelabel prevent-select" x="'+((start_x+end_x)/2)+'" y="'+(timeline.height.animVal.value*0.5)+'" text-anchor="middle" dominant-baseline="middle" fill="#777777" class="small">'+(i+1)+'</text>';
+    }
+    exitables = [];
+    exitables.push([Math.floor(new Date(entered_start[0]+"-01-01T00:00:00").getTime() / 1000),Math.floor(new Date((entered_start[0]+1)+"-01-01T00:00:00").getTime() / 1000),[entered_start[0],1,1,0,0,0],[entered_start[0]+1,1,1,0,0,0]]);
+  }else if(current_zoom_type==3){
+    enterables = [];
+    for(let i=0;i<31;i+=1){
+      let yearstring = ""+entered_start[0];
+      let monthstring = ""+entered_start[1];
+      if(monthstring.length==1){
+        monthstring = "0"+monthstring;
+      }
+      let start_ts = Math.floor(new Date(yearstring+"-"+monthstring+"-01T00:00:00").getTime() / 1000)+86400*i;
+      let end_ts = Math.floor(new Date(yearstring+"-"+monthstring+"-01T00:00:00").getTime() / 1000)+86400*(i+1);
+      enterables.push([start_ts,end_ts,[parseInt(yearstring),parseInt(monthstring),1+i,0,0,0],[parseInt(yearstring),parseInt(monthstring),1+(i+1),0,0,0]]);
+      let start_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(start_ts-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
+      let end_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(end_ts-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
+      let piece_color = '#000000';
+      if(i%2==0){
+        piece_color = '#ffff00';
+      }
+    }
+    for(let i=0;i<31;i+=1){
+      let yearstring = ""+entered_start[0];
+      let monthstring = ""+entered_start[1];
+      if(monthstring.length==1){
+        monthstring = "0"+monthstring;
+      }
+      let start_ts = Math.floor(new Date(yearstring+"-"+monthstring+"-01T00:00:00").getTime() / 1000)+86400*i;
+      let end_ts = Math.floor(new Date(yearstring+"-"+monthstring+"-01T00:00:00").getTime() / 1000)+86400*(i+1);
+      let start_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(start_ts-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
+      let end_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(end_ts-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
+      let piece_color = '#000000';
+      if(i%2==0){
+        piece_color = '#ffff00';
+      }
+      timeline_code += '<rect x="'+(start_x)+'" y="'+(timeline.height.animVal.value*0.4)+'" width="'+(end_x-start_x)+'" height="'+(timeline.height.animVal.value*0.2)+'" fill="'+piece_color+'"/>';
+      timeline_code += '<text class="timelabel prevent-select" x="'+((start_x+end_x)/2)+'" y="'+(timeline.height.animVal.value*0.5)+'" text-anchor="middle" dominant-baseline="middle" fill="#777777" class="small">'+(i+1)+'</text>';
+    }
+    exitables = [];
+
+    let yearstring = ""+entered_start[0];
+    let yearstring2 = ""+entered_start[0];
+    let monthstring = ""+entered_start[1];
+    if(monthstring.length==1){
+      monthstring = "0"+monthstring;
+    }
+    let monthstring2 = ""+(entered_start[1]+1);
+    if(monthstring2.length==1){
+      monthstring2 = "0"+monthstring2;
+    }
+    if(entered_start[1]+1>12){
+      monthstring2 = "01";
+      yearstring2 = ""+(entered_start[0]+1);
+    }
+
+    exitables.push([Math.floor(new Date(yearstring+"-"+monthstring+"-01T00:00:00").getTime() / 1000),Math.floor(new Date(yearstring2+"-"+monthstring2+"-01T00:00:00").getTime() / 1000),[entered_start[0],entered_start[1],1,0,0,0],[entered_start[0],entered_start[1]+1,1,0,0,0]]);
+  }
+
+  for(let i=0;i<images.length;i+=1){
+    let dot_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(images[i].timestamp-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
+    timeline_code += '<rect x="'+(dot_x-2)+'" y="'+(timeline.height.animVal.value*0.3)+'" width="'+(4)+'" height="'+(timeline.height.animVal.value*0.2)+'" fill="#ff0000"/>';
+  }
+
+  // hover rect
+  timeline_code += '<rect id="hoverrect" x="'+(0)+'" y="'+(0)+'" width="'+(1)+'" height="'+(timeline.height.animVal.value*0.2)+'" fill="#00ffff"/>';
+
+  timeline.innerHTML = timeline_code;
   redraw_time();
   //showClosestImage(clicked_ts);
 }
@@ -242,13 +416,13 @@ function redraw_imagelist(){
     image_ts = imgData[0].timestamp;
     const imgPath = `images/${imgData[0].name}.png`;
     div.innerHTML = `
-    <img src="${imgPath}" style="
-      width: 100%;
-      height: 100%;
-      object-fit: fill;
-      display: block;
-    " />
-  `;
+          <img src="${imgPath}" style="
+            width: 100%;
+            height: 100%;
+            object-fit: fill;
+            display: block;
+          " />
+        `;
     redraw_simulation();
   }else{
     div.innerHTML = "";
@@ -433,7 +607,6 @@ redraw_timeline();
 function mouseevent(event){
   if(dragging_time){
     clicked_ts = timeline_start_ts+(timeline_end_ts-timeline_start_ts)*Math.min(1,Math.max(0,(event.clientX-greybox_start_x)/(greybox_end_x-greybox_start_x)));
-    console.log("clicked_ts",clicked_ts);
     redraw_time();
   }
 }
@@ -441,7 +614,35 @@ function mouseevent(event){
 let dragging_time = false;
 
 document.addEventListener("mousedown", (event) => {
-  if(event.clientY<timeline.height.animVal.value&&event.clientX>=greybox_start_x&&event.clientX<=greybox_end_x){
+  if(event.clientY<timeline.height.animVal.value*0.3&&event.clientY<timeline.height.animVal.value&&event.clientX>=greybox_start_x&&event.clientX<=greybox_end_x){
+    for(let i=0;i<enterables.length;i+=1){
+      let enterable = enterables[i];
+      let start_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(enterable[0]-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
+      let end_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(enterable[1]-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
+    
+      if(event.clientY<timeline.height.animVal.value*0.3&&event.clientY<timeline.height.animVal.value&&event.clientX>=start_x&&event.clientX<=end_x){
+        timeline_start_ts = enterables[i][0];
+        timeline_end_ts = enterables[i][1];
+        entered_start = enterables[i][2];
+        entered_end = enterables[i][3];
+        redraw_timeline();
+      }
+    }
+  }else if(event.clientY>timeline.height.animVal.value*0.7&&event.clientY<timeline.height.animVal.value&&event.clientX>=greybox_start_x&&event.clientX<=greybox_end_x){
+    for(let i=0;i<exitables.length;i+=1){
+      let exitable = exitables[i];
+      let start_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(exitable[0]-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
+      let end_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(exitable[1]-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
+    
+      if(event.clientY>timeline.height.animVal.value*0.7&&event.clientY<timeline.height.animVal.value&&event.clientX>=start_x&&event.clientX<=end_x){
+        timeline_start_ts = exitables[i][0];
+        timeline_end_ts = exitables[i][1];
+        entered_start = exitables[i][2];
+        entered_end = exitables[i][3];
+        redraw_timeline();
+      }
+    }
+  }else if(event.clientY<timeline.height.animVal.value&&event.clientX>=greybox_start_x&&event.clientX<=greybox_end_x){
     dragging_time = true;
   }else{
     dragging_time = false;
@@ -475,6 +676,42 @@ document.addEventListener("mouseup", (event) => {
 });
 
 document.addEventListener("mousemove", (event) => {
+  let nonehovered=false;
+  if(event.clientY<timeline.height.animVal.value*0.3&&event.clientY<timeline.height.animVal.value&&event.clientX>=greybox_start_x&&event.clientX<=greybox_end_x){
+    for(let i=0;i<enterables.length;i+=1){
+      let enterable = enterables[i];
+      let start_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(enterable[0]-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
+      let end_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(enterable[1]-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
+    
+      if(event.clientY<timeline.height.animVal.value*0.3&&event.clientY<timeline.height.animVal.value&&event.clientX>=start_x&&event.clientX<=end_x){
+        document.getElementById("hoverrect").setAttribute("x",start_x);
+        document.getElementById("hoverrect").setAttribute("width",end_x-start_x);
+        document.getElementById("hoverrect").setAttribute("y",timeline.height.animVal.value*0.);
+        document.getElementById("hoverrect").setAttribute("height",timeline.height.animVal.value*0.3);
+        document.getElementById("hoverrect").setAttribute("fill","#00ffff");
+        nonehovered = true;
+      }
+    }
+  }
+  if(event.clientY>timeline.height.animVal.value*0.7&&event.clientY<timeline.height.animVal.value&&event.clientX>=greybox_start_x&&event.clientX<=greybox_end_x){
+    for(let i=0;i<exitables.length;i+=1){
+      let exitable = exitables[i];
+      let start_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(exitable[0]-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
+      let end_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(exitable[1]-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
+    
+      if(event.clientY>timeline.height.animVal.value*0.7&&event.clientY<timeline.height.animVal.value&&event.clientX>=start_x&&event.clientX<=end_x){
+        document.getElementById("hoverrect").setAttribute("x",start_x);
+        document.getElementById("hoverrect").setAttribute("width",end_x-start_x);
+        document.getElementById("hoverrect").setAttribute("y",timeline.height.animVal.value*0.7);
+        document.getElementById("hoverrect").setAttribute("height",timeline.height.animVal.value*0.3);
+        document.getElementById("hoverrect").setAttribute("fill","#00ffff");
+        nonehovered = true;
+      }
+    }
+  }
+  if(!nonehovered){
+    document.getElementById("hoverrect").setAttribute("fill","none");
+  }
   if(dragging_time){
     mouseevent(event);
   }
