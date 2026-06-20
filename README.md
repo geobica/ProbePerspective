@@ -37,3 +37,7 @@ Commit N+1 (I oughta make a new way of numbering this):
  - The simulation now moves gradually, though not with perfect precision
 
 I need it to be that the timeline shows different zoom levels, so you can see where nearby image captures are spaced temporally around where you are viewing.
+
+Commit N+2:
+ - Autorefactor
+ - This one was done with an LLM to see how well that would work, though it would have a similar effect to find something like [black](https://pypi.org/project/black/) works in python but for javascript. It didn't style the code exactly how I would though, which I find rather annoying. See, I like to have my curly braces immediately after my parentheses, like ``if(true){``, which most people don't do. I'm sure I can find a way to configure that though.
