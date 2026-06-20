@@ -1,21 +1,17 @@
 <html>
 <style>
 .prevent-select {
-  -webkit-user-select: none; /* Safari */
-  -ms-user-select: none; /* IE 10 and IE 11 */
-  user-select: none; /* Standard syntax */
+  -webkit-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
 }
 </style>
-<svg id="timeline" style="position: absolute;left:0;top:0;" width="100%" height="10%">
-</svg>
-<svg id="imagelist" style="position: absolute;left:70%;top:10%;" width="30%" height="65%">
-</svg>
-<svg id="minimap" style="position: absolute;left:70%;top:75%;" width="30%" height="25%">
-</svg>
-<svg id="simulation" style="position: absolute;left:0%;top:10%;" width="35%" height="35%">
-</svg>
-<div id="image-container" style="position: absolute;left:35%;top:10%;width: 35%;height: 35%;overflow: hidden;"></div>
-<select id="speed_dropdown" style="position: absolute;left:0;top:0;">
+<svg id="timeline" style="position:absolute;left:0;top:0;" width="100%" height="10%"></svg>
+<svg id="imagelist" style="position:absolute;left:70%;top:10%;" width="30%" height="65%"></svg>
+<svg id="minimap" style="position:absolute;left:70%;top:75%;" width="30%" height="25%"></svg>
+<svg id="simulation" style="position:absolute;left:0%;top:10%;" width="35%" height="35%"></svg>
+<div id="image-container" style="position:absolute;left:35%;top:10%;width:35%;height:35%;overflow:hidden;"></div>
+<select id="speed_dropdown" style="position:absolute;left:0;top:0;">
   <option>1x</option>
   <option>10x</option>
   <option>100x</option>
@@ -30,570 +26,329 @@
 <script>
 
 const SPICE_OFFSET = 946727935.816; // difference between unix and J2000
-// TODO: double check that this is accurate
 
-function findTimeIndex(data, t){
+const pad2 = n => String(n).padStart(2, '0');
+const dateTs = s => Math.floor(new Date(s).getTime() / 1000);
+const AU = 149597870.7, SATURN_RADIUS = 58232, FOV = 0.0302;
+
+function findTimeIndex(data, t) {
   const n = data.length;
-
-  if(n < 2) return -1;
-
-  if(t-SPICE_OFFSET <= data[0][0]) return 0;
-  if(t-SPICE_OFFSET >= data[n - 1][0]) return n - 2;
-
-  let lo = 0;
-  let hi = n - 2;
-
-  while(lo <= hi){
-    const mid = Math.floor((lo + hi) / 2);
-
-    const t0 = data[mid][0];
-    const t1 = data[mid + 1][0];
-
-    if(t0 <= t-SPICE_OFFSET && t-SPICE_OFFSET < t1){
-      return mid;
-    }else if(t-SPICE_OFFSET < t0){
-      hi = mid - 1;
-    }else{
-      lo = mid + 1;
-    }
+  if (n < 2) return -1;
+  const ts = t - SPICE_OFFSET;
+  if (ts <= data[0][0]) return 0;
+  if (ts >= data[n-1][0]) return n-2;
+  let lo = 0, hi = n-2;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const t0 = data[mid][0], t1 = data[mid+1][0];
+    if (t0 <= ts && ts < t1) return mid;
+    if (ts < t0) hi = mid-1; else lo = mid+1;
   }
-
   return -1;
 }
 
-function progress(A, B, p){
-  return A.map((a, i) => p * a + (1 - p) * B[i]);
-}
-
-function positionAtTime(data, t){
-  let i=findTimeIndex(data, t);
-  if(i==-1){
-    let return_list = [];
-    for(let j=0;j<data.length-1;j+=1){
-      return_list.push(0);
-    }
-    return return_list;
-  }
-  let before_xyz = data[i];
-  let after_xyz = data[Math.min(data.length-1,i+1)];
-  let t_xyz = progress(before_xyz,after_xyz,((t-SPICE_OFFSET)-after_xyz[0])/(before_xyz[0]-after_xyz[0]));
-  // replace nans with what they are in the before_xyz, as these shouldn't change and are there as referents
-  t_xyz = t_xyz.map((value, index) =>
-    Number.isNaN(value) ? before_xyz[index] : value
-  );
-  return t_xyz;
-}
-
-async function loadCSV(url){
-  const response = await fetch(url);
-  const text = await response.text();
-  const rows = text.trim().split("\n").map(line => line.split(",").map(Number));
-  return rows;
-}
-
-async function loadCSVstr(url){
-  const response = await fetch(url);
-  const text = await response.text();
-  const rows = text.trim().split("\n").map(line => line.split(","));
-  return rows;
-}
-
-let cassini_positions = [];
-loadCSV("cassini_positions.csv").then(data => {
-  cassini_positions = data;
-});
-let earth_positions = [];
-loadCSV("earth_positions.csv").then(data => {
-  earth_positions = data;
-});
-let saturn_positions = [];
-loadCSV("saturn_positions.csv").then(data => {
-  saturn_positions = data;
-});
-let ellipse_positions = [];
-loadCSV("ellipses_list.csv").then(data => {
-  ellipse_positions = data;
-});
-let image_list = [];
-let images = [];
-loadCSVstr("image_list.csv").then(data => {
-  image_list = data;
-  images = image_list
-      .slice(1)
-      .map(([name, ts]) => ({
-        name: name.replace(/"/g, ""),
-        timestamp: parseFloat(ts)
-      }))
-      .sort((a, b) => a.timestamp - b.timestamp);
-  redraw_imagelist();
-  redraw_timeline();
-});
-function listToDict(arr){
-  const result = {};
-  let currentKey = null;
-  let buffer = [];
-  for(let item of arr){
-    if(isNaN(item)){
-      if(currentKey && buffer.length){
-        result[currentKey] = pairUp(buffer);
-      }
-      currentKey = item;
-      buffer = [];
-    }else{
-      buffer.push(parseFloat(item));
-    }
-  }
-  if(currentKey && buffer.length){
-    result[currentKey] = pairUp(buffer);
-  }
-  return result;
-}
-function pairUp(arr){
-  const pairs = [];
-  for(let i = 0; i < arr.length; i += 2){
-    pairs.push([arr[i], arr[i + 1]]);
-  }
-  return pairs;
-}
-
-let ellipse_data = [];
-loadCSVstr("ellipse_data.csv").then(data => {
-  ellipse_data = data;
-});
-
-// Binary search for greatest timestamp < target
-let image_ts = 0;
-let currently_selected_image_id = -1;
-function findImage(timestamp){
-  let left = 0;
-  let right = images.length - 1;
-  let result = null;
-  let result_ts = null;
-
-  while(left <= right){
-    const mid = Math.floor((left + right) / 2);
-
-    if(images[mid].timestamp < timestamp){
-      result = images[mid];
-      result_ts = image_list[mid+1][0];
-      left = mid + 1;
-    }else{
-      right = mid - 1;
-    }
-  }
-  return [result,result_ts,left];
-}
-
-
-
-const timeline = document.getElementById("timeline");
-timeline.setAttribute("height", window.innerHeight * 0.1);
-const imagelist = document.getElementById("imagelist");
-imagelist.setAttribute("width", window.innerWidth * 0.3);
-imagelist.setAttribute("height", window.innerHeight * 0.65);
-const minimap = document.getElementById("minimap");
-minimap.setAttribute("width", window.innerWidth * 0.3);
-minimap.setAttribute("height", window.innerHeight * 0.2);
-const simulation = document.getElementById("simulation");
-simulation.setAttribute("width", window.innerWidth * 0.35);
-simulation.setAttribute("height", window.innerWidth * 0.35);
-const imagecontainer = document.getElementById("image-container");
-imagecontainer.style.width = (window.innerWidth * 0.35) + "px";
-imagecontainer.style.height = (window.innerWidth * 0.35) + "px";
-
-let dropdown_width = 70;
-let playbutton_width = 20;
-let timetext_width = 100;
-
-document.getElementById("speed_dropdown").setAttribute("style","position: absolute;left:"+(timeline.height.animVal.value*0.3)+";top:"+(timeline.height.animVal.value*0.3)+";width:"+(dropdown_width)+";");
-
-let greybox_start_x = timeline.height.animVal.value*0.7+dropdown_width+playbutton_width;
-let greybox_end_x = timeline.width.animVal.value-timetext_width-timeline.height.animVal.value*0.6;
-
-let timeline_start_ts = Math.floor(new Date("1997-10-15T08:43:00").getTime() / 1000); // Source: wikipedia lmao
-let timeline_end_ts = Math.floor(new Date("2017-09-15T11:55:46").getTime() / 1000);
-
-let entered_start = [];
-let entered_end = [];
-
-let enterables = [];
-let exitables = [];
-
-let playing_time = false;
-
-let clicked_ts = timeline_start_ts;
-
-function redraw_timeline(){
-  greybox_start_x = timeline.height.animVal.value*0.7+dropdown_width+playbutton_width;
-  greybox_end_x = timeline.width.animVal.value-timetext_width-timeline.height.animVal.value*0.6;
-  timeline_code = '<rect x="'+(greybox_start_x)+'" y="'+(timeline.height.animVal.value*0.4)+'" width="'+(greybox_end_x-greybox_start_x)+'" height="'+(timeline.height.animVal.value*0.2)+'" fill="#777777"/>\
-        <rect id="handle" x="'+(greybox_start_x-5)+'" y="'+(timeline.height.animVal.value*0.2)+'" width="'+(10)+'" height="'+(timeline.height.animVal.value*0.6)+'" fill="#aaaaaa"/>\
-        <text id="playbutton" class="prevent-select" x="'+(timeline.height.animVal.value*0.5+dropdown_width+playbutton_width*0.5)+'" y="'+(timeline.height.animVal.value*0.5)+'" text-anchor="middle" dominant-baseline="middle" class="small">▶️</text>\
-        <text id="settime" x="'+(timeline.width.animVal.value-timetext_width/2-timeline.height.animVal.value*0.3)+'" y="'+(timeline.height.animVal.value*0.5)+'" text-anchor="middle" dominant-baseline="middle" class="small">[time]</text>';
-
-  let current_zoom_size = timeline_end_ts-timeline_start_ts;
-  let current_zoom_type = 0;
-  if(current_zoom_size<1.5*365*86400){
-    current_zoom_type = 1;
-  }
-  if(current_zoom_size<1.5*30*86400){
-    current_zoom_type = 2;
-  }
-  if(current_zoom_size<1.5*7*86400){
-    current_zoom_type = 3;
-  }
-  if(current_zoom_size<1.5*1*86400){
-    current_zoom_type = 4;
-  }
-  if(current_zoom_size<1.5*0.25*86400){
-    current_zoom_type = 5;
-  }
-  console.log("current_zoom_type",current_zoom_type,current_zoom_size==0);
-
-  if(current_zoom_type==0){
-    enterables = [];
-    for(let i=1997;i<2018;i+=1){
-      // rect for start of year to end of year
-      enterables.push([Math.floor(new Date(i+"-01-01T00:00:00").getTime() / 1000),Math.floor(new Date((i+1)+"-01-01T00:00:00").getTime() / 1000),[i,1,1,0,0,0],[i+1,1,1,0,0,0]]);
-      let start_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(Math.floor(new Date(i+"-01-01T00:00:00").getTime() / 1000)-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
-      let end_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(Math.floor(new Date((i+1)+"-01-01T00:00:00").getTime() / 1000)-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
-      let piece_color = '#000000';
-      if(i%2==0){
-        piece_color = '#ffff00';
-      }
-      timeline_code += '<rect x="'+(start_x)+'" y="'+(timeline.height.animVal.value*0.4)+'" width="'+(end_x-start_x)+'" height="'+(timeline.height.animVal.value*0.2)+'" fill="'+piece_color+'"/>';
-      timeline_code += '<text class="timelabel prevent-select" x="'+((start_x+end_x)/2)+'" y="'+(timeline.height.animVal.value*0.5)+'" text-anchor="middle" dominant-baseline="middle" fill="#777777" class="small">'+i+'</text>';
-    }
-    exitables = [];
-    exitables.push([Math.floor(new Date("1997-10-15T08:43:00").getTime() / 1000),Math.floor(new Date("2017-09-15T11:55:46").getTime() / 1000),[1997,10,15,8,43,0],[2017,9,15,11,55,46]]);
-  }else if(current_zoom_type==1){
-    enterables = [];
-    for(let i=1;i<13;i+=1){
-      let yearstring = ""+entered_start[0];
-      let yearstring2 = ""+entered_start[0];
-      let monthstring = ""+i;
-      if(monthstring.length==1){
-        monthstring = "0"+monthstring;
-      }
-      let monthstring2 = ""+(i+1);
-      if(monthstring2.length==1){
-        monthstring2 = "0"+monthstring2;
-      }
-      if(i+1>12){
-        monthstring2 = "01";
-        yearstring2 = ""+(entered_start[0]+1);
-      }
-      let month_names = ["January","February","March","April","May","June","July","August","September","October","November","December"];
-      enterables.push([Math.floor(new Date(yearstring+"-"+monthstring+"-01T00:00:00").getTime() / 1000),Math.floor(new Date(yearstring2+"-"+monthstring2+"-01T00:00:00").getTime() / 1000),[parseInt(yearstring),parseInt(monthstring),1,0,0,0],[parseInt(yearstring2),parseInt(monthstring2),1,0,0,0]]);
-      let start_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(Math.floor(new Date(yearstring+"-"+monthstring+"-01T00:00:00").getTime() / 1000)-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
-      let end_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(Math.floor(new Date(yearstring2+"-"+monthstring2+"-01T00:00:00").getTime() / 1000)-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
-      let piece_color = '#000000';
-      if(i%2==0){
-        piece_color = '#ffff00';
-      }
-      timeline_code += '<rect x="'+(start_x)+'" y="'+(timeline.height.animVal.value*0.4)+'" width="'+(end_x-start_x)+'" height="'+(timeline.height.animVal.value*0.2)+'" fill="'+piece_color+'"/>';
-      timeline_code += '<text class="timelabel prevent-select" x="'+((start_x+end_x)/2)+'" y="'+(timeline.height.animVal.value*0.5)+'" text-anchor="middle" dominant-baseline="middle" fill="#777777" class="small">'+month_names[i-1]+'</text>';
-    }
-    exitables = [];
-    exitables.push([Math.floor(new Date("1997-10-15T08:43:00").getTime() / 1000),Math.floor(new Date("2017-09-15T11:55:46").getTime() / 1000),[1997,10,15,8,43,0],[2017,9,15,11,55,46]]);
-  }else if(current_zoom_type==2){
-    enterables = [];
-    for(let i=0;i<6;i+=1){
-      let yearstring = ""+entered_start[0];
-      let monthstring = ""+entered_start[1];
-      if(monthstring.length==1){
-        monthstring = "0"+monthstring;
-      }
-      let start_ts = Math.floor(new Date(yearstring+"-"+monthstring+"-01T00:00:00").getTime() / 1000)+86400*i*5;
-      let end_ts = Math.floor(new Date(yearstring+"-"+monthstring+"-01T00:00:00").getTime() / 1000)+86400*(i+1)*5;
-      enterables.push([start_ts,end_ts,[parseInt(yearstring),parseInt(monthstring),1+5*i,0,0,0],[parseInt(yearstring),parseInt(monthstring),1+5*(i+1),0,0,0]]);
-      let start_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(start_ts-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
-      let end_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(end_ts-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
-      let piece_color = '#000000';
-      if(i%2==0){
-        piece_color = '#ffff00';
-      }
-    }
-    for(let i=0;i<31;i+=1){
-      let yearstring = ""+entered_start[0];
-      let monthstring = ""+entered_start[1];
-      if(monthstring.length==1){
-        monthstring = "0"+monthstring;
-      }
-      let start_ts = Math.floor(new Date(yearstring+"-"+monthstring+"-01T00:00:00").getTime() / 1000)+86400*i;
-      let end_ts = Math.floor(new Date(yearstring+"-"+monthstring+"-01T00:00:00").getTime() / 1000)+86400*(i+1);
-      let start_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(start_ts-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
-      let end_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(end_ts-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
-      let piece_color = '#000000';
-      if(i%2==0){
-        piece_color = '#ffff00';
-      }
-      timeline_code += '<rect x="'+(start_x)+'" y="'+(timeline.height.animVal.value*0.4)+'" width="'+(end_x-start_x)+'" height="'+(timeline.height.animVal.value*0.2)+'" fill="'+piece_color+'"/>';
-      timeline_code += '<text class="timelabel prevent-select" x="'+((start_x+end_x)/2)+'" y="'+(timeline.height.animVal.value*0.5)+'" text-anchor="middle" dominant-baseline="middle" fill="#777777" class="small">'+(i+1)+'</text>';
-    }
-    exitables = [];
-    exitables.push([Math.floor(new Date(entered_start[0]+"-01-01T00:00:00").getTime() / 1000),Math.floor(new Date((entered_start[0]+1)+"-01-01T00:00:00").getTime() / 1000),[entered_start[0],1,1,0,0,0],[entered_start[0]+1,1,1,0,0,0]]);
-  }else if(current_zoom_type==3){
-    enterables = [];
-    for(let i=0;i<31;i+=1){
-      let yearstring = ""+entered_start[0];
-      let monthstring = ""+entered_start[1];
-      if(monthstring.length==1){
-        monthstring = "0"+monthstring;
-      }
-      let start_ts = Math.floor(new Date(yearstring+"-"+monthstring+"-01T00:00:00").getTime() / 1000)+86400*i;
-      let end_ts = Math.floor(new Date(yearstring+"-"+monthstring+"-01T00:00:00").getTime() / 1000)+86400*(i+1);
-      enterables.push([start_ts,end_ts,[parseInt(yearstring),parseInt(monthstring),1+i,0,0,0],[parseInt(yearstring),parseInt(monthstring),1+(i+1),0,0,0]]);
-      let start_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(start_ts-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
-      let end_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(end_ts-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
-      let piece_color = '#000000';
-      if(i%2==0){
-        piece_color = '#ffff00';
-      }
-    }
-    for(let i=0;i<31;i+=1){
-      let yearstring = ""+entered_start[0];
-      let monthstring = ""+entered_start[1];
-      if(monthstring.length==1){
-        monthstring = "0"+monthstring;
-      }
-      let start_ts = Math.floor(new Date(yearstring+"-"+monthstring+"-01T00:00:00").getTime() / 1000)+86400*i;
-      let end_ts = Math.floor(new Date(yearstring+"-"+monthstring+"-01T00:00:00").getTime() / 1000)+86400*(i+1);
-      let start_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(start_ts-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
-      let end_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(end_ts-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
-      let piece_color = '#000000';
-      if(i%2==0){
-        piece_color = '#ffff00';
-      }
-      timeline_code += '<rect x="'+(start_x)+'" y="'+(timeline.height.animVal.value*0.4)+'" width="'+(end_x-start_x)+'" height="'+(timeline.height.animVal.value*0.2)+'" fill="'+piece_color+'"/>';
-      timeline_code += '<text class="timelabel prevent-select" x="'+((start_x+end_x)/2)+'" y="'+(timeline.height.animVal.value*0.5)+'" text-anchor="middle" dominant-baseline="middle" fill="#777777" class="small">'+(i+1)+'</text>';
-    }
-    exitables = [];
-
-    let yearstring = ""+entered_start[0];
-    let yearstring2 = ""+entered_start[0];
-    let monthstring = ""+entered_start[1];
-    if(monthstring.length==1){
-      monthstring = "0"+monthstring;
-    }
-    let monthstring2 = ""+(entered_start[1]+1);
-    if(monthstring2.length==1){
-      monthstring2 = "0"+monthstring2;
-    }
-    if(entered_start[1]+1>12){
-      monthstring2 = "01";
-      yearstring2 = ""+(entered_start[0]+1);
-    }
-
-    exitables.push([Math.floor(new Date(yearstring+"-"+monthstring+"-01T00:00:00").getTime() / 1000),Math.floor(new Date(yearstring2+"-"+monthstring2+"-01T00:00:00").getTime() / 1000),[entered_start[0],entered_start[1],1,0,0,0],[entered_start[0],entered_start[1]+1,1,0,0,0]]);
-  }
-
-  for(let i=0;i<images.length;i+=1){
-    let dot_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(images[i].timestamp-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
-    timeline_code += '<rect x="'+(dot_x-2)+'" y="'+(timeline.height.animVal.value*0.3)+'" width="'+(4)+'" height="'+(timeline.height.animVal.value*0.2)+'" fill="#ff0000"/>';
-  }
-
-  // hover rect
-  timeline_code += '<rect id="hoverrect" x="'+(0)+'" y="'+(0)+'" width="'+(1)+'" height="'+(timeline.height.animVal.value*0.2)+'" fill="#00ffff"/>';
-
-  timeline.innerHTML = timeline_code;
-  redraw_time();
-  //showClosestImage(clicked_ts);
-}
-function redraw_minimap(){
-  minimap.innerHTML = '<circle id="cassini_circle" cx="'+(minimap.width.animVal.value*0.5)+'" cy="'+(minimap.height.animVal.value*0.5)+'" r="'+(10)+'" fill="#aa8822"/>\
-  <circle id="earth_circle" cx="'+(minimap.width.animVal.value*0.5)+'" cy="'+(minimap.height.animVal.value*0.5)+'" r="'+(10)+'" fill="#2244aa"/>\
-  <circle id="saturn_circle" cx="'+(minimap.width.animVal.value*0.5)+'" cy="'+(minimap.height.animVal.value*0.5)+'" r="'+(10)+'" fill="#ff9944"/>';
-}
-let start_row = -1;
-function redraw_imagelist(){
-  const imgData = findImage(clicked_ts);
-  currently_selected_image_id = imgData[2];
-  const div = document.getElementById("image-container");
-  if(!div) return;
-
-  if(imgData[0]){
-    image_ts = imgData[0].timestamp;
-    const imgPath = `images/${imgData[0].name}.png`;
-    div.innerHTML = `
-          <img src="${imgPath}" style="
-            width: 100%;
-            height: 100%;
-            object-fit: fill;
-            display: block;
-          " />
-        `;
-    redraw_simulation();
-  }else{
-    div.innerHTML = "";
-  }
-
-  let image_collection = '';
-  let start_image = Math.max(currently_selected_image_id-50,0);
-  start_row = Math.floor(start_image/10);
-  for(let i = Math.max(currently_selected_image_id-50,0); i < Math.min(start_image+100,images.length); i++){
-    image_collection = image_collection+'<image x="'+(50*((i-start_row*10)%10))+'" y="'+(50*Math.floor((i-start_row*10)/10))+'" height="50" width="50" href="images/'+images[i].name+'.png" />';
-  }
-  image_collection = image_collection+'<rect x="'+(50*((currently_selected_image_id-1-start_row*10)%10))+'" y="'+(50*Math.floor((currently_selected_image_id-1-start_row*10)/10))+'" height="50" width="50" stroke="#ffff00" fill="none" stroke-width="4" />';
-  imagelist.innerHTML = image_collection;
-}
-function transformPoints(points, options = {}){
-  const {
-    scaleX = 1,
-    scaleY = 1,
-    translateX = 0,
-    translateY = 0,
-    rotate = 0, // radians
-    translateFirstOnly = false
-  } = options;
-
-  const cos = Math.cos(rotate);
-  const sin = Math.sin(rotate);
-
-  return points.map(([x, y], i) => {
-    // scale
-    let sx = x * scaleX;
-    let sy = y * scaleY;
-
-    // rotate
-    let rx = sx * cos - sy * sin;
-    let ry = sx * sin + sy * cos;
-
-    // translate
-    if(!translateFirstOnly || i === 0){
-      rx += translateX;
-      ry += translateY;
-    }
-
-    return [rx, ry];
+function positionAtTime(data, t) {
+  const i = findTimeIndex(data, t);
+  if (i === -1) return [];
+  const before = data[i], after = data[Math.min(data.length-1, i+1)];
+  const p = (t - SPICE_OFFSET - after[0]) / (before[0] - after[0]);
+  return before.map((a, j) => {
+    const v = p * a + (1-p) * after[j];
+    return isNaN(v) ? a : v;
   });
 }
 
-function arrToPath(A){
-    let d = "";
-
-    for(let i = 0; i < A.length; i++){
-        const x = A[i][0];
-        const y = A[i][1];
-
-        d += (i === 0 ? "M" : "L") + `${x} ${y} `;
-    }
-
-    d += "Z";
-
-    return d;
+async function loadCSV(url, numeric = true) {
+  const text = await (await fetch(url)).text();
+  return text.trim().split('\n').map(line => {
+    const parts = line.split(',');
+    return numeric ? parts.map(Number) : parts;
+  });
 }
 
+let cassini_positions = [], earth_positions = [], saturn_positions = [];
+let image_list = [], images = [], ellipse_data = [];
 
-function ellipsePath(A, segments = 100){
-    const [ax, ay] = A[0];
-    const [bx, by] = A[1];
-    const [cx, cy] = A[2];
+loadCSV('cassini_positions.csv').then(d => cassini_positions = d);
+loadCSV('earth_positions.csv').then(d => earth_positions = d);
+loadCSV('saturn_positions.csv').then(d => saturn_positions = d);
+loadCSV('ellipses_list.csv').then(d => {/* ellipse_positions unused */});
+loadCSV('ellipse_data.csv', false).then(d => ellipse_data = d);
+loadCSV('image_list.csv', false).then(data => {
+  image_list = data;
+  images = data.slice(1)
+    .map(([name, ts]) => ({ name: name.replace(/"/g, ''), timestamp: parseFloat(ts) }))
+    .sort((a, b) => a.timestamp - b.timestamp);
+  redraw_imagelist();
+  redraw_timeline();
+});
 
-    let d = "";
-
-    for(let i = 0; i <= segments; i++){
-        const t = (i / segments) * Math.PI * 2;
-
-        const x = ax + Math.cos(t) * bx + Math.sin(t) * cx;
-        const y = ay + Math.cos(t) * by + Math.sin(t) * cy;
-
-        d += (i === 0 ? "M" : "L") + `${x} ${y} `;
-    }
-
-    d += "Z";
-
-    return d;
-}
-
-
-function redraw_simulation(){
-  let fullstring = '<circle id="cassini_center" cx="'+(simulation.width.animVal.value*0.5)+'" cy="'+(simulation.height.animVal.value*0.5)+'" r="'+(10)+'" fill="#aa8822"/>\
-  <circle id="earth_center" cx="'+(simulation.width.animVal.value*0.5)+'" cy="'+(simulation.height.animVal.value*0.5)+'" r="'+(10)+'" fill="#2244aa"/>\
-  <circle id="saturn_center" cx="'+(simulation.width.animVal.value*0.5)+'" cy="'+(simulation.height.animVal.value*0.5)+'" r="'+(10)+'" fill="#ff9944"/>';
-  let current_ellipses = positionAtTime(ellipse_data,clicked_ts);
-  const start = performance.now();
-  if(current_ellipses!==undefined){
-    obj = listToDict(current_ellipses);
-    let camera_multiplier = 1;
-    if(current_ellipses[1]=="CASSINI_ISS_NAC"){
-      camera_multiplier = 2003.44 / 200.77;
-    }
-    for(let key in obj){
-      fullstring = fullstring+'<path id="ellipse_'+key+'" d="'+ellipsePath(transformPoints(obj[key],{scaleX: simulation.height.animVal.value*0.5/0.0302*camera_multiplier,
-          scaleY: -simulation.height.animVal.value*0.5/0.0302*camera_multiplier,
-          translateX: simulation.height.animVal.value*0.5,
-          translateY:simulation.height.animVal.value*0.5,
-          translateFirstOnly:true}))+'" fill="none" stroke="black" stroke-width="2"/>';
+function listToDict(arr) {
+  const result = {};
+  let key = null, buf = [];
+  for (const item of arr) {
+    if (isNaN(item)) {
+      if (key && buf.length) result[key] = pairUp(buf);
+      key = item; buf = [];
+    } else {
+      buf.push(parseFloat(item));
     }
   }
-  simulation.innerHTML = fullstring;
+  if (key && buf.length) result[key] = pairUp(buf);
+  return result;
 }
 
-function extractRotmat(arr){
+function pairUp(arr) {
+  const pairs = [];
+  for (let i = 0; i < arr.length; i += 2) pairs.push([arr[i], arr[i+1]]);
+  return pairs;
+}
+
+// Binary search for greatest timestamp < target
+let image_ts = 0, currently_selected_image_id = -1;
+function findImage(timestamp) {
+  let lo = 0, hi = images.length-1, result = null, result_ts = null;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (images[mid].timestamp < timestamp) {
+      result = images[mid]; result_ts = image_list[mid+1][0]; lo = mid+1;
+    } else {
+      hi = mid-1;
+    }
+  }
+  return [result, result_ts, lo];
+}
+
+const timeline = document.getElementById('timeline');
+timeline.setAttribute('height', window.innerHeight * 0.1);
+const imagelist = document.getElementById('imagelist');
+imagelist.setAttribute('width', window.innerWidth * 0.3);
+imagelist.setAttribute('height', window.innerHeight * 0.65);
+const minimap = document.getElementById('minimap');
+minimap.setAttribute('width', window.innerWidth * 0.3);
+minimap.setAttribute('height', window.innerHeight * 0.2);
+const simulation = document.getElementById('simulation');
+simulation.setAttribute('width', window.innerWidth * 0.35);
+simulation.setAttribute('height', window.innerWidth * 0.35);
+const imagecontainer = document.getElementById('image-container');
+imagecontainer.style.width = (window.innerWidth * 0.35) + 'px';
+imagecontainer.style.height = (window.innerWidth * 0.35) + 'px';
+
+const dropdown_width = 70, playbutton_width = 20;
+let timetext_width = 100;
+
+document.getElementById('speed_dropdown').setAttribute('style',
+  `position:absolute;left:${timeline.height.animVal.value*0.3};top:${timeline.height.animVal.value*0.3};width:${dropdown_width};`);
+
+let greybox_start_x, greybox_end_x;
+const MISSION_START_TS = dateTs('1997-10-15T08:43:00');
+const MISSION_END_TS = dateTs('2017-09-15T11:55:46');
+
+let timeline_start_ts = MISSION_START_TS, timeline_end_ts = MISSION_END_TS;
+let entered_start = [], entered_end = [];
+let enterables = [], exitables = [];
+let playing_time = false, clicked_ts = timeline_start_ts;
+
+function tsToX(ts) {
+  return greybox_start_x + (greybox_end_x - greybox_start_x) * (ts - timeline_start_ts) / (timeline_end_ts - timeline_start_ts);
+}
+
+function zoomType(size) {
+  if (size < 1.5 * 0.25 * 86400) return 5;
+  if (size < 1.5 * 86400) return 4;
+  if (size < 1.5 * 7 * 86400) return 3;
+  if (size < 1.5 * 30 * 86400) return 2;
+  if (size < 1.5 * 365 * 86400) return 1;
+  return 0;
+}
+
+function redraw_timeline() {
+  const tl_h = timeline.height.animVal.value, tl_w = timeline.width.animVal.value;
+  greybox_start_x = tl_h * 0.7 + dropdown_width + playbutton_width;
+  greybox_end_x = tl_w - timetext_width - tl_h * 0.6;
+
+  const parts = [
+    `<rect x="${greybox_start_x}" y="${tl_h*0.4}" width="${greybox_end_x-greybox_start_x}" height="${tl_h*0.2}" fill="#777777"/>`,
+    `<rect id="handle" x="${greybox_start_x-5}" y="${tl_h*0.2}" width="10" height="${tl_h*0.6}" fill="#aaaaaa"/>`,
+    `<text id="playbutton" class="prevent-select" x="${tl_h*0.5+dropdown_width+playbutton_width*0.5}" y="${tl_h*0.5}" text-anchor="middle" dominant-baseline="middle">&#9654;&#65039;</text>`,
+    `<text id="settime" x="${tl_w-timetext_width/2-tl_h*0.3}" y="${tl_h*0.5}" text-anchor="middle" dominant-baseline="middle">[time]</text>`,
+  ];
+
+  enterables = []; exitables = [];
+  const type = zoomType(timeline_end_ts - timeline_start_ts);
+  const stripe = i => i % 2 ? '#000000' : '#ffff00';
+  const addBar = (sx, ex, i, label) => {
+    parts.push(`<rect x="${sx}" y="${tl_h*0.4}" width="${ex-sx}" height="${tl_h*0.2}" fill="${stripe(i)}"/>`);
+    parts.push(`<text class="timelabel prevent-select" x="${(sx+ex)/2}" y="${tl_h*0.5}" text-anchor="middle" dominant-baseline="middle" fill="#777777">${label}</text>`);
+  };
+
+  if (type === 0) {
+    for (let y = 1997; y < 2018; y++) {
+      const s = dateTs(`${y}-01-01T00:00:00`), e = dateTs(`${y+1}-01-01T00:00:00`);
+      enterables.push([s, e, [y,1,1,0,0,0], [y+1,1,1,0,0,0]]);
+      addBar(tsToX(s), tsToX(e), y, y);
+    }
+    exitables.push([MISSION_START_TS, MISSION_END_TS, [1997,10,15,8,43,0], [2017,9,15,11,55,46]]);
+  } else if (type === 1) {
+    const yr = entered_start[0];
+    const month_names = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    for (let m = 1; m <= 12; m++) {
+      const yn = m === 12 ? yr+1 : yr, mn = m === 12 ? 1 : m+1;
+      const s = dateTs(`${yr}-${pad2(m)}-01T00:00:00`), e = dateTs(`${yn}-${pad2(mn)}-01T00:00:00`);
+      enterables.push([s, e, [yr,m,1,0,0,0], [yn,mn,1,0,0,0]]);
+      addBar(tsToX(s), tsToX(e), m, month_names[m-1]);
+    }
+    exitables.push([MISSION_START_TS, MISSION_END_TS, [1997,10,15,8,43,0], [2017,9,15,11,55,46]]);
+  } else if (type === 2) {
+    const [yr, mo] = entered_start;
+    const month0 = dateTs(`${yr}-${pad2(mo)}-01T00:00:00`);
+    for (let i = 0; i < 6; i++) {
+      const s = month0 + 86400*i*5, e = month0 + 86400*(i+1)*5;
+      enterables.push([s, e, [yr,mo,1+5*i,0,0,0], [yr,mo,1+5*(i+1),0,0,0]]);
+    }
+    for (let i = 0; i < 31; i++) {
+      const s = month0 + 86400*i, e = month0 + 86400*(i+1);
+      addBar(tsToX(s), tsToX(e), i, i+1);
+    }
+    exitables.push([dateTs(`${yr}-01-01T00:00:00`), dateTs(`${yr+1}-01-01T00:00:00`), [yr,1,1,0,0,0], [yr+1,1,1,0,0,0]]);
+  } else if (type === 3) {
+    const [yr, mo] = entered_start;
+    const month0 = dateTs(`${yr}-${pad2(mo)}-01T00:00:00`);
+    for (let i = 0; i < 31; i++) {
+      const s = month0 + 86400*i, e = month0 + 86400*(i+1);
+      enterables.push([s, e, [yr,mo,1+i,0,0,0], [yr,mo,2+i,0,0,0]]);
+      addBar(tsToX(s), tsToX(e), i, i+1);
+    }
+    const mo2 = mo === 12 ? 1 : mo+1, yr2 = mo === 12 ? yr+1 : yr;
+    exitables.push([dateTs(`${yr}-${pad2(mo)}-01T00:00:00`), dateTs(`${yr2}-${pad2(mo2)}-01T00:00:00`), [yr,mo,1,0,0,0], [yr2,mo2,1,0,0,0]]);
+  }
+
+  for (const img of images) {
+    const x = tsToX(img.timestamp);
+    parts.push(`<rect x="${x-2}" y="${tl_h*0.3}" width="4" height="${tl_h*0.2}" fill="#ff0000"/>`);
+  }
+  parts.push(`<rect id="hoverrect" x="0" y="0" width="1" height="${tl_h*0.2}" fill="none"/>`);
+
+  timeline.innerHTML = parts.join('');
+  redraw_time();
+}
+
+function redraw_minimap() {
+  const cx = minimap.width.animVal.value * 0.5, cy = minimap.height.animVal.value * 0.5;
+  minimap.innerHTML =
+    `<circle id="cassini_circle" cx="${cx}" cy="${cy}" r="10" fill="#aa8822"/>` +
+    `<circle id="earth_circle" cx="${cx}" cy="${cy}" r="10" fill="#2244aa"/>` +
+    `<circle id="saturn_circle" cx="${cx}" cy="${cy}" r="10" fill="#ff9944"/>`;
+}
+
+let start_row = -1;
+function redraw_imagelist() {
+  currently_selected_image_id = findImage(clicked_ts)[2];
+  const div = document.getElementById('image-container');
+  if (!div) return;
+
+  const imgData = findImage(clicked_ts);
+  if (imgData[0]) {
+    image_ts = imgData[0].timestamp;
+    div.innerHTML = `<img src="images/${imgData[0].name}.png" style="width:100%;height:100%;object-fit:fill;display:block;"/>`;
+    redraw_simulation();
+  } else {
+    div.innerHTML = '';
+  }
+
+  const start_image = Math.max(currently_selected_image_id - 50, 0);
+  start_row = Math.floor(start_image / 10);
+  const parts = [];
+  for (let i = start_image; i < Math.min(start_image + 100, images.length); i++) {
+    const offset = i - start_row * 10;
+    parts.push(`<image x="${(offset%10)*50}" y="${Math.floor(offset/10)*50}" height="50" width="50" href="images/${images[i].name}.png"/>`);
+  }
+  const sel = currently_selected_image_id - 1 - start_row * 10;
+  parts.push(`<rect x="${(sel%10)*50}" y="${Math.floor(sel/10)*50}" height="50" width="50" stroke="#ffff00" fill="none" stroke-width="4"/>`);
+  imagelist.innerHTML = parts.join('');
+}
+
+function transformPoints(points, { scaleX=1, scaleY=1, translateX=0, translateY=0, rotate=0, translateFirstOnly=false } = {}) {
+  const cos = Math.cos(rotate), sin = Math.sin(rotate);
+  return points.map(([x, y], i) => {
+    const tx = (!translateFirstOnly || i === 0) ? translateX : 0;
+    const ty = (!translateFirstOnly || i === 0) ? translateY : 0;
+    return [x*scaleX*cos - y*scaleY*sin + tx, x*scaleX*sin + y*scaleY*cos + ty];
+  });
+}
+
+function ellipsePath(A, segments = 100) {
+  const [ax, ay] = A[0], [bx, by] = A[1], [cx, cy] = A[2];
+  const parts = [];
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments * Math.PI * 2, co = Math.cos(t), si = Math.sin(t);
+    parts.push(`${i ? 'L' : 'M'}${ax + co*bx + si*cx} ${ay + co*by + si*cy}`);
+  }
+  return parts.join(' ') + ' Z';
+}
+
+function redraw_simulation() {
+  const sh = simulation.height.animVal.value, sw = simulation.width.animVal.value;
+  const cx = sw * 0.5, cy = sh * 0.5;
+  const parts = [
+    `<circle id="cassini_center" cx="${cx}" cy="${cy}" r="10" fill="#aa8822"/>`,
+    `<circle id="earth_center" cx="${cx}" cy="${cy}" r="10" fill="#2244aa"/>`,
+    `<circle id="saturn_center" cx="${cx}" cy="${cy}" r="10" fill="#ff9944"/>`,
+  ];
+  const current_ellipses = positionAtTime(ellipse_data, clicked_ts);
+  if (current_ellipses !== undefined) {
+    const obj = listToDict(current_ellipses);
+    const cam_mul = current_ellipses[1] === 'CASSINI_ISS_NAC' ? 2003.44 / 200.77 : 1;
+    const scale = sh * 0.5 / FOV * cam_mul;
+    for (const key in obj) {
+      parts.push(`<path id="ellipse_${key}" d="${ellipsePath(transformPoints(obj[key], {
+        scaleX: scale, scaleY: -scale, translateX: cx, translateY: cy, translateFirstOnly: true
+      }))}" fill="none" stroke="black" stroke-width="2"/>`);
+    }
+  }
+  simulation.innerHTML = parts.join('');
+}
+
+function extractRotmat(arr) {
+  return [[arr[4],arr[5],arr[6]],[arr[7],arr[8],arr[9]],[arr[10],arr[11],arr[12]]];
+}
+
+function multiplyMatVec(m, v) {
   return [
-    [arr[4],  arr[5],  arr[6]],
-    [arr[7],  arr[8],  arr[9]],
-    [arr[10], arr[11], arr[12]]
+    m[0][0]*v[0] + m[0][1]*v[1] + m[0][2]*v[2],
+    m[1][0]*v[0] + m[1][1]*v[1] + m[1][2]*v[2],
+    m[2][0]*v[0] + m[2][1]*v[1] + m[2][2]*v[2],
   ];
 }
 
-function transposeMat(m){
-  return [
-    [m[0][0], m[1][0], m[2][0]],
-    [m[0][1], m[1][1], m[2][1]],
-    [m[0][2], m[1][2], m[2][2]]
-  ];
-}
+function vecDiff(a, b) { return [a[0]-b[0], a[1]-b[1], a[2]-b[2]]; }
 
-function multiplyMatVec(m, v){
-  const x = v[0];
-  const y = v[1];
-  const z = v[2];
+function redraw_time() {
+  document.getElementById('settime').innerHTML = new Date(clicked_ts * 1000).toISOString();
+  document.getElementById('handle').setAttribute('x', -5 + tsToX(clicked_ts));
 
-  return [
-    m[0][0]*x + m[0][1]*y + m[0][2]*z,
-    m[1][0]*x + m[1][1]*y + m[1][2]*z,
-    m[2][0]*x + m[2][1]*y + m[2][2]*z
-  ];
-}
+  const mscale = minimap.height.animVal.value * 0.5 / AU / 11;
+  const mcx = minimap.width.animVal.value * 0.5, mcy = minimap.height.animVal.value * 0.5;
+  function setMinimapCircle(id, pos) {
+    const el = document.getElementById(id);
+    el.setAttribute('cx', mcx + pos[1] * mscale);
+    el.setAttribute('cy', mcy + pos[2] * mscale);
+  }
 
-function vecDiff(a, b){
-  return [
-    a[0]-b[0],
-    a[1]-b[1],
-    a[2]-b[2]
-  ];
-}
+  const cassini_pos = positionAtTime(cassini_positions, clicked_ts);
+  const earth_pos = positionAtTime(earth_positions, clicked_ts);
+  const saturn_pos = positionAtTime(saturn_positions, clicked_ts);
+  setMinimapCircle('cassini_circle', cassini_pos);
+  setMinimapCircle('earth_circle', earth_pos);
+  setMinimapCircle('saturn_circle', saturn_pos);
 
+  const rel = multiplyMatVec(extractRotmat(cassini_pos), vecDiff(saturn_pos, cassini_pos));
+  const sh = simulation.height.animVal.value, sw = simulation.width.animVal.value;
+  const sc = document.getElementById('saturn_center');
+  sc.setAttribute('cx', sw*0.5 + sh*0.5 * rel[1] / rel[0]);
+  sc.setAttribute('cy', sh*0.5 + sh*0.5 * rel[2] / rel[0]);
+  sc.setAttribute('r', -sh / FOV * SATURN_RADIUS / rel[0]);
 
-function redraw_time(){
-  const AU = 149597870.7; // km
-  // Saturn is 9~10.1 AU from the Sun, so I'll make the minimap show out to 11 AU
-  document.getElementById("settime").innerHTML = new Date(clicked_ts * 1000).toISOString();
-  document.getElementById("handle").setAttribute("x",-5+greybox_start_x+(greybox_end_x-greybox_start_x)*(clicked_ts-timeline_start_ts)/(timeline_end_ts-timeline_start_ts));
-  let cassini_position = positionAtTime(cassini_positions,clicked_ts);
-  document.getElementById("cassini_circle").setAttribute("cx",minimap.width.animVal.value*0.5+minimap.height.animVal.value*0.5*cassini_position[1]/AU/11);
-  document.getElementById("cassini_circle").setAttribute("cy",minimap.height.animVal.value*0.5+minimap.height.animVal.value*0.5*cassini_position[2]/AU/11);
-  let earth_position = positionAtTime(earth_positions,clicked_ts);
-  document.getElementById("earth_circle").setAttribute("cx",minimap.width.animVal.value*0.5+minimap.height.animVal.value*0.5*earth_position[1]/AU/11);
-  document.getElementById("earth_circle").setAttribute("cy",minimap.height.animVal.value*0.5+minimap.height.animVal.value*0.5*earth_position[2]/AU/11);
-  let saturn_position = positionAtTime(saturn_positions,clicked_ts);
-  document.getElementById("saturn_circle").setAttribute("cx",minimap.width.animVal.value*0.5+minimap.height.animVal.value*0.5*saturn_position[1]/AU/11);
-  document.getElementById("saturn_circle").setAttribute("cy",minimap.height.animVal.value*0.5+minimap.height.animVal.value*0.5*saturn_position[2]/AU/11);
-
-
-  const SATURN_RADIUS = 58232; //km
-  const FOV = 0.0302; //radians
-
-  let orientation_rotmat = extractRotmat(cassini_position);
-  let oriented_saturnpos = multiplyMatVec(orientation_rotmat,vecDiff(saturn_position,cassini_position));
-  document.getElementById("saturn_center").setAttribute("cx",simulation.width.animVal.value*0.5+simulation.height.animVal.value*0.5*oriented_saturnpos[1]/oriented_saturnpos[0]);
-  document.getElementById("saturn_center").setAttribute("cy",simulation.height.animVal.value*0.5+simulation.height.animVal.value*0.5*oriented_saturnpos[2]/oriented_saturnpos[0]);
-  //console.log(-simulation.height.animVal.value/FOV*SATURN_RADIUS/oriented_saturnpos[0]);
-  document.getElementById("saturn_center").setAttribute("r",-simulation.height.animVal.value/FOV*SATURN_RADIUS/oriented_saturnpos[0]);
-
-  // this includes redraw_simulation:
   redraw_imagelist();
 }
 
@@ -601,130 +356,102 @@ redraw_imagelist();
 redraw_minimap();
 redraw_simulation();
 redraw_timeline();
-timetext_width = document.getElementById("settime").getBBox().width;
+timetext_width = document.getElementById('settime').getBBox().width;
 redraw_timeline();
-
-function mouseevent(event){
-  if(dragging_time){
-    clicked_ts = timeline_start_ts+(timeline_end_ts-timeline_start_ts)*Math.min(1,Math.max(0,(event.clientX-greybox_start_x)/(greybox_end_x-greybox_start_x)));
-    redraw_time();
-  }
-}
 
 let dragging_time = false;
 
-document.addEventListener("mousedown", (event) => {
-  if(event.clientY<timeline.height.animVal.value*0.3&&event.clientY<timeline.height.animVal.value&&event.clientX>=greybox_start_x&&event.clientX<=greybox_end_x){
-    for(let i=0;i<enterables.length;i+=1){
-      let enterable = enterables[i];
-      let start_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(enterable[0]-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
-      let end_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(enterable[1]-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
-    
-      if(event.clientY<timeline.height.animVal.value*0.3&&event.clientY<timeline.height.animVal.value&&event.clientX>=start_x&&event.clientX<=end_x){
-        timeline_start_ts = enterables[i][0];
-        timeline_end_ts = enterables[i][1];
-        entered_start = enterables[i][2];
-        entered_end = enterables[i][3];
-        redraw_timeline();
+document.addEventListener('mousedown', event => {
+  const tl_h = timeline.height.animVal.value;
+  const inGrey = event.clientX >= greybox_start_x && event.clientX <= greybox_end_x;
+
+  if (event.clientY < tl_h * 0.3 && inGrey) {
+    for (const item of enterables) {
+      const sx = tsToX(item[0]), ex = tsToX(item[1]);
+      if (event.clientX >= sx && event.clientX <= ex) {
+        [timeline_start_ts, timeline_end_ts, entered_start, entered_end] = item;
+        redraw_timeline(); break;
       }
     }
-  }else if(event.clientY>timeline.height.animVal.value*0.7&&event.clientY<timeline.height.animVal.value&&event.clientX>=greybox_start_x&&event.clientX<=greybox_end_x){
-    for(let i=0;i<exitables.length;i+=1){
-      let exitable = exitables[i];
-      let start_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(exitable[0]-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
-      let end_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(exitable[1]-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
-    
-      if(event.clientY>timeline.height.animVal.value*0.7&&event.clientY<timeline.height.animVal.value&&event.clientX>=start_x&&event.clientX<=end_x){
-        timeline_start_ts = exitables[i][0];
-        timeline_end_ts = exitables[i][1];
-        entered_start = exitables[i][2];
-        entered_end = exitables[i][3];
-        redraw_timeline();
+  } else if (event.clientY > tl_h * 0.7 && event.clientY < tl_h && inGrey) {
+    for (const item of exitables) {
+      const sx = tsToX(item[0]), ex = tsToX(item[1]);
+      if (event.clientX >= sx && event.clientX <= ex) {
+        [timeline_start_ts, timeline_end_ts, entered_start, entered_end] = item;
+        redraw_timeline(); break;
       }
     }
-  }else if(event.clientY<timeline.height.animVal.value&&event.clientX>=greybox_start_x&&event.clientX<=greybox_end_x){
+  } else if (event.clientY < tl_h && inGrey) {
     dragging_time = true;
-  }else{
+  } else {
     dragging_time = false;
   }
-  if(event.clientY<=timeline.height.animVal.value*0.7&&event.clientY>=timeline.height.animVal.value*0.3&&event.clientX>=timeline.height.animVal.value*0.5+dropdown_width&&event.clientX<=timeline.height.animVal.value*0.5+dropdown_width+playbutton_width){
-    if(playing_time){
-      playing_time = false;
-      document.getElementById("playbutton").innerHTML = "▶️";
-    }else{
-      playing_time = true;
-      document.getElementById("playbutton").innerHTML = "⏸️";
-    }
+
+  if (event.clientY <= tl_h*0.7 && event.clientY >= tl_h*0.3 &&
+      event.clientX >= tl_h*0.5+dropdown_width && event.clientX <= tl_h*0.5+dropdown_width+playbutton_width) {
+    playing_time = !playing_time;
+    document.getElementById('playbutton').innerHTML = playing_time ? '&#9208;&#65039;' : '&#9654;&#65039;';
   }
 
-  //imagelist
-  if(event.clientX>=imagelist.getBoundingClientRect().left&&event.clientX<imagelist.getBoundingClientRect().right&&event.clientY>=imagelist.getBoundingClientRect().top&&event.clientY<imagelist.getBoundingClientRect().bottom){
-    let selected_square = [Math.floor((event.clientX-imagelist.getBoundingClientRect().left)/50),Math.floor((event.clientY-imagelist.getBoundingClientRect().top)/50)];
-    let new_image_id = start_row*10+selected_square[1]*10+selected_square[0];
-    if(new_image_id>=0&&new_image_id<images.length){
-      clicked_ts = images[new_image_id].timestamp+1;
-      // clicked_ts = (images[new_image_id].timestamp+images[new_image_id+1].timestamp)/2;
+  const il = imagelist.getBoundingClientRect();
+  if (event.clientX >= il.left && event.clientX < il.right && event.clientY >= il.top && event.clientY < il.bottom) {
+    const col = Math.floor((event.clientX - il.left) / 50);
+    const row = Math.floor((event.clientY - il.top) / 50);
+    const id = start_row * 10 + row * 10 + col;
+    if (id >= 0 && id < images.length) {
+      clicked_ts = images[id].timestamp + 1;
       redraw_time();
     }
   }
 
-  mouseevent(event);
-});
-document.addEventListener("mouseup", (event) => {
-  dragging_time = false;
-  mouseevent(event);
+  if (dragging_time) {
+    clicked_ts = timeline_start_ts + (timeline_end_ts - timeline_start_ts) *
+      Math.min(1, Math.max(0, (event.clientX - greybox_start_x) / (greybox_end_x - greybox_start_x)));
+    redraw_time();
+  }
 });
 
-document.addEventListener("mousemove", (event) => {
-  let nonehovered=false;
-  if(event.clientY<timeline.height.animVal.value*0.3&&event.clientY<timeline.height.animVal.value&&event.clientX>=greybox_start_x&&event.clientX<=greybox_end_x){
-    for(let i=0;i<enterables.length;i+=1){
-      let enterable = enterables[i];
-      let start_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(enterable[0]-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
-      let end_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(enterable[1]-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
-    
-      if(event.clientY<timeline.height.animVal.value*0.3&&event.clientY<timeline.height.animVal.value&&event.clientX>=start_x&&event.clientX<=end_x){
-        document.getElementById("hoverrect").setAttribute("x",start_x);
-        document.getElementById("hoverrect").setAttribute("width",end_x-start_x);
-        document.getElementById("hoverrect").setAttribute("y",timeline.height.animVal.value*0.);
-        document.getElementById("hoverrect").setAttribute("height",timeline.height.animVal.value*0.3);
-        document.getElementById("hoverrect").setAttribute("fill","#00ffff");
-        nonehovered = true;
+document.addEventListener('mouseup', () => { dragging_time = false; });
+
+const hoverrect = document.getElementById.bind(document, 'hoverrect');
+document.addEventListener('mousemove', event => {
+  const tl_h = timeline.height.animVal.value;
+  let hovered = false;
+
+  const checkBand = (items, yMin, yMax, bandY, bandH) => {
+    if (event.clientY < yMin || event.clientY > yMax || event.clientX < greybox_start_x || event.clientX > greybox_end_x) return false;
+    for (const item of items) {
+      const sx = tsToX(item[0]), ex = tsToX(item[1]);
+      if (event.clientX >= sx && event.clientX <= ex) {
+        const el = hoverrect();
+        el.setAttribute('x', sx); el.setAttribute('width', ex-sx);
+        el.setAttribute('y', bandY); el.setAttribute('height', bandH);
+        el.setAttribute('fill', '#00ffff');
+        return true;
       }
     }
-  }
-  if(event.clientY>timeline.height.animVal.value*0.7&&event.clientY<timeline.height.animVal.value&&event.clientX>=greybox_start_x&&event.clientX<=greybox_end_x){
-    for(let i=0;i<exitables.length;i+=1){
-      let exitable = exitables[i];
-      let start_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(exitable[0]-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
-      let end_x = greybox_start_x+(greybox_end_x-greybox_start_x)*(exitable[1]-timeline_start_ts)/(timeline_end_ts-timeline_start_ts);
-    
-      if(event.clientY>timeline.height.animVal.value*0.7&&event.clientY<timeline.height.animVal.value&&event.clientX>=start_x&&event.clientX<=end_x){
-        document.getElementById("hoverrect").setAttribute("x",start_x);
-        document.getElementById("hoverrect").setAttribute("width",end_x-start_x);
-        document.getElementById("hoverrect").setAttribute("y",timeline.height.animVal.value*0.7);
-        document.getElementById("hoverrect").setAttribute("height",timeline.height.animVal.value*0.3);
-        document.getElementById("hoverrect").setAttribute("fill","#00ffff");
-        nonehovered = true;
-      }
-    }
-  }
-  if(!nonehovered){
-    document.getElementById("hoverrect").setAttribute("fill","none");
-  }
-  if(dragging_time){
-    mouseevent(event);
+    return false;
+  };
+
+  hovered = checkBand(enterables, 0, tl_h*0.3, 0, tl_h*0.3) ||
+            checkBand(exitables, tl_h*0.7, tl_h, tl_h*0.7, tl_h*0.3);
+
+  if (!hovered) hoverrect().setAttribute('fill', 'none');
+
+  if (dragging_time) {
+    clicked_ts = timeline_start_ts + (timeline_end_ts - timeline_start_ts) *
+      Math.min(1, Math.max(0, (event.clientX - greybox_start_x) / (greybox_end_x - greybox_start_x)));
+    redraw_time();
   }
 });
 
 let lastTime = 0;
-function main(currentTime){
-  const deltaT = currentTime*0.001 - lastTime;
-  lastTime = currentTime*0.001;
-  let speed = parseInt(document.getElementById("speed_dropdown").value.slice(0, -1));
-  if(!dragging_time&&playing_time){
-    clicked_ts += speed*deltaT;
-    clicked_ts = Math.min(timeline_end_ts,Math.max(timeline_start_ts,clicked_ts));
+function main(currentTime) {
+  const deltaT = currentTime * 0.001 - lastTime;
+  lastTime = currentTime * 0.001;
+  if (!dragging_time && playing_time) {
+    clicked_ts = Math.min(timeline_end_ts, Math.max(timeline_start_ts,
+      clicked_ts + parseInt(document.getElementById('speed_dropdown').value) * deltaT));
     redraw_time();
   }
   requestAnimationFrame(main);
