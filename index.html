@@ -29,6 +29,7 @@ const SPICE_OFFSET = 946727935.816; // difference between unix and J2000
 
 const pad2 = n => String(n).padStart(2, '0');
 const dateTs = s => Math.floor(new Date(s).getTime() / 1000);
+const tsIso = ts => new Date(ts * 1000).toISOString();
 const AU = 149597870.7, SATURN_RADIUS = 58232, FOV = 0.0302;
 
 function findTimeIndex(data, t) {
@@ -68,6 +69,11 @@ async function loadCSV(url, numeric = true) {
 
 let cassini_positions = [], earth_positions = [], saturn_positions = [];
 let image_list = [], images = [], ellipse_data = [];
+let temporal_colors = ['#6aa8c3', '#80b2ca', '#90b5d5', '#7c9bc4', '#758ba4', '#8899ac', '#9d9bb4', '#9280a2', '#83768b', '#958890', '#a98c94', '#a37178', '#857068', '#958577', '#a98b78', '#957962', '#84745b', '#978a69', '#aa9569', '#988554', '#8a814d',
+'#5ba3eb','#8bb1bd','#4eb572','#30b93c','#89c12f','#d3ce22','#dab613','#c18d11','#af630d','#a04e1b','#af5444','#b2598b',
+'#c3f27c', '#b4dc7b', '#aaca68', '#c0da69', '#d0e67f', '#bfd17c', '#b2bf69', '#c8ce6b', '#d8da80', '#c5c67d', '#b7b569', '#ccc36b', '#ddd07f', '#c8bd7c', '#b9ab68', '#cfb86a', '#e0c57e', '#cab47a', '#bba267', '#d1ad69', '#e3bb7c', '#ccab78', '#bc9865', '#d3a267', '#e6b079', '#cfa176', '#bf8e63', '#d89664', '#e4a683', '#d69573', '#c48160',
+'#7961a8', '#9583b2', '#b28cb9', '#ae80a2', '#a2889b', '#ae9eb1', '#c2b2bd', '#bab5b7', '#a2a7ae', '#a8aebe', '#becad7', '#a7cddc',
+'#b0d2e7', '#9fbbcb', '#a3b4b4', '#b8cab9', '#cec6b9', '#baab9d', '#aca18d', '#bda08a', '#c6a8a2', '#b09b9c', '#977b8b', '#9a6f9d'];
 
 loadCSV('cassini_positions.csv').then(d => cassini_positions = d);
 loadCSV('earth_positions.csv').then(d => earth_positions = d);
@@ -162,6 +168,74 @@ function zoomType(size) {
   return 0;
 }
 
+function parseDateTime(str) {
+  const [datePart, timePart] = str.split('T');
+
+  const [year, month, day] = datePart.split('-').map(Number);
+  const [hour, minute, second] = timePart.split(':').map(Number);
+
+  return [year, month, day, hour, minute, second];
+}
+
+function hexToHsv(hex) {
+  hex = hex.replace(/^#/, "");
+
+  const r = parseInt(hex.slice(0, 2), 16) / 255;
+  const g = parseInt(hex.slice(2, 4), 16) / 255;
+  const b = parseInt(hex.slice(4, 6), 16) / 255;
+
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+
+  let h = 0;
+  const s = max === 0 ? 0 : d / max;
+  const v = max;
+
+  if (d !== 0) {
+    switch (max) {
+      case r:
+        h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+        break;
+      case g:
+        h = ((b - r) / d + 2) * 60;
+        break;
+      case b:
+        h = ((r - g) / d + 4) * 60;
+        break;
+    }
+  }
+
+  return { h, s, v };
+}
+
+function hsvToHex(h, s, v) {
+  const c = v * s;
+  const x = c * (1 - Math.abs((h / 60) % 2 - 1));
+  const m = v - c;
+
+  let r = 0, g = 0, b = 0;
+
+  if (h < 60)      [r, g, b] = [c, x, 0];
+  else if (h < 120)[r, g, b] = [x, c, 0];
+  else if (h < 180)[r, g, b] = [0, c, x];
+  else if (h < 240)[r, g, b] = [0, x, c];
+  else if (h < 300)[r, g, b] = [x, 0, c];
+  else             [r, g, b] = [c, 0, x];
+
+  const toHex = n =>
+    Math.round((n + m) * 255)
+      .toString(16)
+      .padStart(2, "0");
+
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+function darkenHex(hex, factor = 0.7) {
+  const { h, s, v } = hexToHsv(hex);
+  return hsvToHex(h, s, v * factor);
+}
+
 function redraw_timeline() {
   const tl_h = timeline.height.animVal.value, tl_w = timeline.width.animVal.value;
   greybox_start_x = tl_h * 0.7 + dropdown_width + playbutton_width;
@@ -176,29 +250,30 @@ function redraw_timeline() {
 
   enterables = []; exitables = [];
   const type = zoomType(timeline_end_ts - timeline_start_ts);
-  const stripe = i => i % 2 ? '#000000' : '#ffff00';
-  const addBar = (sx, ex, i, label) => {
-    parts.push(`<rect x="${sx}" y="${tl_h*0.4}" width="${ex-sx}" height="${tl_h*0.2}" fill="${stripe(i)}"/>`);
-    parts.push(`<text class="timelabel prevent-select" x="${(sx+ex)/2}" y="${tl_h*0.5}" text-anchor="middle" dominant-baseline="middle" fill="#777777">${label}</text>`);
+  const addBar = (sx, ex, i, label, color="#000000") => {
+    parts.push(`<rect x="${sx}" y="${tl_h*0.4}" width="${ex-sx}" height="${tl_h*0.2}" fill="${darkenHex(color)}"/>`);
+    parts.push(`<rect x="${sx+3}" y="${tl_h*0.4+3}" width="${ex-sx-6}" height="${tl_h*0.2-6}" fill="${color}"/>`);
+    parts.push(`<text class="timelabel prevent-select" x="${(sx+ex)/2}" y="${tl_h*0.5}" text-anchor="middle" dominant-baseline="middle" fill="#000000">${label}</text>`);
   };
 
   if (type === 0) {
     for (let y = 1997; y < 2018; y++) {
-      const s = dateTs(`${y}-01-01T00:00:00`), e = dateTs(`${y+1}-01-01T00:00:00`);
-      enterables.push([s, e, [y,1,1,0,0,0], [y+1,1,1,0,0,0]]);
-      addBar(tsToX(s), tsToX(e), y, y);
+      const s = Math.max(dateTs(`${y}-01-01T00:00:00`),MISSION_START_TS), e = Math.min(dateTs(`${y+1}-01-01T00:00:00`),MISSION_END_TS);
+      enterables.push([s, e, parseDateTime(tsIso(s)), parseDateTime(tsIso(e))]);
+      console.log((y-1997) % temporal_colors.length,y,temporal_colors[(y-1997) % temporal_colors.length]);
+      addBar(tsToX(s), tsToX(e), y, y, temporal_colors[(y-1997) % temporal_colors.length]);
     }
-    exitables.push([MISSION_START_TS, MISSION_END_TS, [1997,10,15,8,43,0], [2017,9,15,11,55,46]]);
+    exitables.push([MISSION_START_TS, MISSION_END_TS, parseDateTime(tsIso(MISSION_START_TS)), parseDateTime(tsIso(MISSION_END_TS))]);
   } else if (type === 1) {
     const yr = entered_start[0];
     const month_names = ['January','February','March','April','May','June','July','August','September','October','November','December'];
     for (let m = 1; m <= 12; m++) {
       const yn = m === 12 ? yr+1 : yr, mn = m === 12 ? 1 : m+1;
-      const s = dateTs(`${yr}-${pad2(m)}-01T00:00:00`), e = dateTs(`${yn}-${pad2(mn)}-01T00:00:00`);
-      enterables.push([s, e, [yr,m,1,0,0,0], [yn,mn,1,0,0,0]]);
-      addBar(tsToX(s), tsToX(e), m, month_names[m-1]);
+      const s = Math.max(dateTs(`${yr}-${pad2(m)}-01T00:00:00`),MISSION_START_TS), e = Math.min(dateTs(`${yn}-${pad2(mn)}-01T00:00:00`),MISSION_END_TS);
+      enterables.push([s, e, parseDateTime(tsIso(s)), parseDateTime(tsIso(e))]);
+      addBar(tsToX(s), tsToX(e), m, month_names[m-1], temporal_colors[(21+(m-1)) % temporal_colors.length]);
     }
-    exitables.push([MISSION_START_TS, MISSION_END_TS, [1997,10,15,8,43,0], [2017,9,15,11,55,46]]);
+    exitables.push([MISSION_START_TS, MISSION_END_TS, parseDateTime(tsIso(MISSION_START_TS)), parseDateTime(tsIso(MISSION_END_TS))]);
   } else if (type === 2) {
     const [yr, mo] = entered_start;
     const month0 = dateTs(`${yr}-${pad2(mo)}-01T00:00:00`);
@@ -208,19 +283,75 @@ function redraw_timeline() {
     }
     for (let i = 0; i < 31; i++) {
       const s = month0 + 86400*i, e = month0 + 86400*(i+1);
-      addBar(tsToX(s), tsToX(e), i, i+1);
+      addBar(tsToX(s), tsToX(e), i, i+1, temporal_colors[(33+i) % temporal_colors.length]);
     }
-    exitables.push([dateTs(`${yr}-01-01T00:00:00`), dateTs(`${yr+1}-01-01T00:00:00`), [yr,1,1,0,0,0], [yr+1,1,1,0,0,0]]);
+    exitables.push([Math.max(MISSION_START_TS,dateTs(`${yr}-01-01T00:00:00`)), Math.min(MISSION_END_TS,dateTs(`${yr+1}-01-01T00:00:00`)), parseDateTime(tsIso(Math.max(MISSION_START_TS,dateTs(`${yr}-01-01T00:00:00`)))), parseDateTime(tsIso(Math.min(MISSION_END_TS,dateTs(`${yr+1}-01-01T00:00:00`))))]);
   } else if (type === 3) {
     const [yr, mo] = entered_start;
     const month0 = dateTs(`${yr}-${pad2(mo)}-01T00:00:00`);
     for (let i = 0; i < 31; i++) {
       const s = month0 + 86400*i, e = month0 + 86400*(i+1);
       enterables.push([s, e, [yr,mo,1+i,0,0,0], [yr,mo,2+i,0,0,0]]);
-      addBar(tsToX(s), tsToX(e), i, i+1);
+      addBar(tsToX(s), tsToX(e), i, i+1, temporal_colors[(33+i) % temporal_colors.length]);
     }
     const mo2 = mo === 12 ? 1 : mo+1, yr2 = mo === 12 ? yr+1 : yr;
     exitables.push([dateTs(`${yr}-${pad2(mo)}-01T00:00:00`), dateTs(`${yr2}-${pad2(mo2)}-01T00:00:00`), [yr,mo,1,0,0,0], [yr2,mo2,1,0,0,0]]);
+  } else if (type === 4) {
+    let hours = [];
+    for(let i=0;i<24;i+=1){
+      hours.push(`${pad2(i)}:00`);
+    }
+    const [yr, mo, da] = entered_start;
+    const day0 = dateTs(`${yr}-${pad2(mo)}-${pad2(da)}T00:00:00`);
+    for (let i = 0; i < 4; i++) {
+      const s = day0 + 6*3600*i, e = day0 + 6*3600*(i+1);
+      enterables.push([s, e, [yr,mo,da,6*i,0,0], [yr,mo,da,6*i+6,0,0]]);
+    }
+    for (let i = 0; i < 24; i++) {
+      const s = day0 + 3600*i, e = day0 + 3600*(i+1);
+      console.log(s,e);
+      addBar(tsToX(s), tsToX(e), i, hours[i], temporal_colors[(64+i) % temporal_colors.length]);
+    }
+    const mo2 = mo === 12 ? 1 : mo+1, yr2 = mo === 12 ? yr+1 : yr;
+    exitables.push([dateTs(`${yr}-${pad2(mo)}-${pad2(Math.floor((da-1)/5)*5+1)}T00:00:00`), dateTs(`${yr}-${pad2(mo)}-${pad2(Math.floor((da-1)/5)*5+5+1)}T00:00:00`), [yr,mo,Math.floor((da-1)/5)*5+1,0,0,0], [yr,mo,Math.floor((da-1)/5)*5+5+1,0,0,0]]);
+  } else if (type === 5) {
+    let hours = [];
+    for(let i=0;i<24;i+=1){
+      hours.push(`${pad2(i)}:00`);
+    }
+    const [yr, mo, da, hr] = entered_start;
+    const day0 = dateTs(`${yr}-${pad2(mo)}-${pad2(da)}T00:00:00`);
+    const partOfDay0 = dateTs(`${yr}-${pad2(mo)}-${pad2(da)}T${pad2(hr)}:00:00`);
+    for (let i = 0; i < 6; i++) {
+      const s = day0 + 3600*(hr+i), e = day0 + 3600*(hr+i+1);
+      enterables.push([s, e, [yr,mo,da,hr+i,0,0], [yr,mo,da,hr+i+1,0,0]]);
+    }
+    for (let i = 0; i < 24; i++) {
+      const s = day0 + 3600*i, e = day0 + 3600*(i+1);
+      console.log(s,e);
+      addBar(tsToX(s), tsToX(e), i, hours[i], temporal_colors[(64+i) % temporal_colors.length]);
+    }
+    const mo2 = mo === 12 ? 1 : mo+1, yr2 = mo === 12 ? yr+1 : yr;
+    exitables.push([dateTs(`${yr}-${pad2(mo)}-${pad2(da)}T00:00:00`), dateTs(`${yr}-${pad2(mo)}-${pad2(da+1)}T00:00:00`), [yr,mo,da,0,0,0], [yr2,mo2,da+1,0,0,0]]);
+  } else if (type === 6) {
+    const [yr, mo, da, hr] = entered_start;
+    let minutes = [];
+    for(let i=0;i<60;i+=1){
+      hours.push(`${pad2(hr)}:${pad2(i)}`);
+    }//TODO
+    const day0 = dateTs(`${yr}-${pad2(mo)}-${pad2(da)}T00:00:00`);
+    const partOfDay0 = dateTs(`${yr}-${pad2(mo)}-${pad2(da)}T${pad2(hr)}:00:00`);
+    for (let i = 0; i < 6; i++) {
+      const s = day0 + 3600*(hr+i), e = day0 + 3600*(hr+i+1);
+      enterables.push([s, e, [yr,mo,da,hr+i,0,0], [yr,mo,da,hr+i+1,0,0]]);
+    }
+    for (let i = 0; i < 24; i++) {
+      const s = day0 + 3600*i, e = day0 + 3600*(i+1);
+      console.log(s,e);
+      addBar(tsToX(s), tsToX(e), i, hours[i], temporal_colors[(64+i) % temporal_colors.length]);
+    }
+    const mo2 = mo === 12 ? 1 : mo+1, yr2 = mo === 12 ? yr+1 : yr;
+    exitables.push([dateTs(`${yr}-${pad2(mo)}-${pad2(da)}T00:00:00`), dateTs(`${yr}-${pad2(mo)}-${pad2(da+1)}T00:00:00`), [yr,mo,da,0,0,0], [yr2,mo2,da+1,0,0,0]]);
   }
 
   for (const img of images) {
